@@ -147,7 +147,7 @@ An MCP server you have configured yourself under the name `boundary-edit` takes 
 
 ## Verification status
 
-Model-driven calls of both tools have been observed in Claude Code and Codex. In omp, OpenCode, and Antigravity the server was observed to start and list its tools, but not yet a model-driven call. [docs/topics/harness-loading.md](docs/topics/harness-loading.md) keeps the current per-harness record.
+Model-driven calls of both tools have been observed in Claude Code and Codex, and the Codex and OpenCode install commands above have been run against this repository. In omp, OpenCode, and Antigravity the server was observed to start and list its tools, but not yet a model-driven call. [docs/topics/harness-loading.md](docs/topics/harness-loading.md) keeps the current per-harness record.
 
 ## Development
 
