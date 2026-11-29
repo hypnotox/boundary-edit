@@ -45,7 +45,7 @@ The OpenCode install honors the package's `files` list like any npm install from
 
 OpenCode loads a package through its `exports["./server"]` entry, which must default-export `{ id, setup(ctx) }`. Inside `setup`, `ctx.mcp.transform((draft) => draft.set(name, { type: "local", command: [...] }))` registers a local server; the draft also offers `list`, `get`, `update`, and `remove`. `transform` returns a promise for an object with `dispose`. The module finds the bundle relative to its own `import.meta.url`.
 
-OpenCode exposes MCP tools through "Code Mode" unless the entry sets `codemode: false`. How either setting presents the tools to a model was not observed.
+OpenCode exposes MCP tools through "Code Mode" unless the entry sets `codemode: false`. With `codemode: false`, the module's setting, the model is offered the tools directly as `boundary-edit_boundary_read` and `boundary-edit_boundary_edit`. How Code Mode presents them was not observed.
 
 ## Workspace and working directory
 
@@ -82,9 +82,9 @@ The server writes no log. To see how a harness launched it, load a copy of the p
 | Claude Code | `--plugin-dir` | One server connected; a model called `boundary_read` and `boundary_edit` with a relative path. No AWF skill from this repository surfaced through the plugin. |
 | Codex | per-run definition | A model called `boundary_read` with a relative path. `boundary_edit` was refused by Codex for lack of approval; with the server pre-approved it succeeded in workspace-write mode and was refused by the server's own check in read-only mode. |
 | Codex | `codex plugin marketplace add` from GitHub, live | Installed from `mcp.json`; under `codex exec` a model called `boundary_read` with a relative path, and Codex refused `boundary_edit` for lack of approval. No AWF skill from this repository surfaced. |
-| omp | `--plugin-dir` | One server started in the plugin directory and listed both tools. |
-| OpenCode | project-local file, private server | The module registered the server; it started in the workspace and listed both tools after the `server/discover` fallback. |
-| OpenCode | `opencode plugin add` from GitHub, live | Installed under `~/.cache/opencode/npm/`; the running service started one server per open project, each in that project's directory. The model request was rejected by an account setting. |
-| Antigravity | throwaway home | Installed, started in the plugin directory, and listed both tools after the `server/discover` fallback. |
+| omp | `--plugin-dir` | One server started in the plugin directory and listed both tools; a model called `boundary_read` and `boundary_edit` with a relative path, offered as `mcp__boundary_edit_boundary_edit_boundary_read` and `…_boundary_edit`. |
+| OpenCode | project-local file, private server | The module registered the server; it started in the workspace and listed both tools after the `server/discover` fallback. A model called both tools with a relative path. |
+| OpenCode | `opencode plugin add` from GitHub, live | Installed under `~/.cache/opencode/npm/`; the running service started one server per open project, each in that project's directory. |
+| Antigravity | throwaway home | Installed, started in the plugin directory, and listed both tools after the `server/discover` fallback. Headless `agy -p` denies MCP tools without an allow rule; with `mcp(boundary-edit_boundary-edit/*)` under `permissions.allow` in `~/.gemini/antigravity-cli/settings.json`, a model called both tools with a relative path. |
 
-Not yet observed: a model-driven call in omp, OpenCode, or Antigravity, because account limits rejected the model request after the server had connected; an approved interactive `boundary_edit` in Codex through the installed plugin; how OpenCode presents the tools to a model with Code Mode on or off; whether any harness shows the server's `instructions` to the model; and whether `node` is on `PATH` when a harness is started from a desktop launcher rather than a shell.
+Not yet observed: an approved interactive `boundary_edit` in Codex through the installed plugin; how OpenCode Code Mode presents the tools; whether any harness shows the server's `instructions` to the model; and whether `node` is on `PATH` when a harness is started from a desktop launcher rather than a shell.

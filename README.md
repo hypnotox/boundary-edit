@@ -100,6 +100,8 @@ agy plugin install /absolute/path/to/boundary-edit
 git clone https://github.com/hypnotox/boundary-edit.git ~/.gemini/config/plugins/boundary-edit
 ```
 
+Headless runs (`agy -p`) cannot ask for permission and deny MCP tools by default. To allow these two, add `"permissions": { "allow": ["mcp(boundary-edit_boundary-edit/*)"] }` to `~/.gemini/antigravity-cli/settings.json`.
+
 ### Codex
 
 ```bash
@@ -147,7 +149,7 @@ An MCP server you have configured yourself under the name `boundary-edit` takes 
 
 ## Verification status
 
-Model-driven calls of both tools have been observed in Claude Code and Codex, and the Codex and OpenCode install commands above have been run against this repository. In omp, OpenCode, and Antigravity the server was observed to start and list its tools, but not yet a model-driven call. [docs/topics/harness-loading.md](docs/topics/harness-loading.md) keeps the current per-harness record.
+Model-driven calls of both tools have been observed in all five harnesses; in Codex, `boundary_edit` only with the server pre-approved. The Codex and OpenCode install commands above have been run against this repository. [docs/topics/harness-loading.md](docs/topics/harness-loading.md) keeps the current per-harness record.
 
 ## Development
 
