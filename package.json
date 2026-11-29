@@ -1,0 +1,35 @@
+{
+  "name": "boundary-edit",
+  "version": "0.1.0",
+  "description": "Content-anchored boundary_edit and boundary_read file tools for Claude Code, Antigravity, Codex, omp, and OpenCode, served by one bundled MCP server.",
+  "license": "AGPL-3.0-only",
+  "author": "Josua Müller <hypnotox@pm.me>",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/hypnotox/boundary-edit.git"
+  },
+  "type": "module",
+  "files": [
+    "LICENSE"
+  ],
+  "keywords": [
+    "mcp-server",
+    "claude-code-plugin",
+    "antigravity-plugin",
+    "codex-plugin",
+    "omp-plugin",
+    "opencode-plugin"
+  ],
+  "scripts": {
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit",
+    "check": "npm run typecheck && npm test"
+  },
+  "devDependencies": {
+    "@types/node": "*",
+    "diff": "9.0.0",
+    "typescript": "*",
+    "vitest": "*"
+  },
+  "omp": {}
+}
