@@ -120,23 +120,108 @@ describe("boundary tools against real files", () => {
     expect(all.text).toContain("line 57");
   });
 
-  it("preserves one initial BOM when deleting all editable content", async () => {
-    await fs.writeFile(path, "﻿START\nold\nEND");
-    const result = await edit({ edits: [{ ...selectors, replacement: "" }] });
-    expect(result.isError).toBe(false);
-    expect(await fs.readFile(path)).toEqual(Buffer.from("﻿"));
+  it("reports every read diagnostic alongside successful content, matching the edit diagnostics", async () => {
+    const ranges = [
+      { ...selectors, start: before("missing") },
+      selectors,
+      { ...selectors, end: after("absent") },
+    ];
+    const result = await read({ ranges });
+    expect(result.isError).toBe(true);
+    expect(result.text).toContain("Range 1 | ERROR");
+    expect(result.text).toContain("Range 2 | [2:1, 4:4)");
+    expect(result.text).toContain("START\nold\nEND");
+    expect(result.text).toContain("Range 3 | ERROR");
+    for (const invalid of [ranges[0], ranges[2]]) {
+      const failed = await edit({ edits: [{ ...invalid, replacement: "x" }] });
+      expect(result.text).toContain(failed.text.split("Edit 1: ")[1]);
+    }
+    expect(await content()).toBe(original);
   });
 
-  it("rejects missing files, empty paths and malformed UTF-8 without writing", async () => {
-    const missing = await edit({ path: join(directory, "missing.txt") });
-    expect(missing).toMatchObject({ isError: true });
-    expect(missing.text).toContain("No changes were made by this operation.");
-    expect(missing.text).toContain("ENOENT");
-    expect((await read({ path: "@" })).text).toContain("Path must be nonempty");
-    await fs.writeFile(path, Buffer.from([0x53, 0xff, 0x45]));
-    const malformed = await edit();
-    expect(malformed.isError).toBe(true);
-    expect(await fs.readFile(path)).toEqual(Buffer.from([0x53, 0xff, 0x45]));
+  it("never reserves a read range: edits re-resolve changed interiors and boundaries", async () => {
+    await read();
+    await fs.writeFile(path, `earlier\n${original.replace("old", "changed interior")}`);
+    const moved = await edit();
+    expect(moved.text).toContain("original [3:1, 5:4)");
+    expect(await content()).toBe("earlier\nprefix\nnew\nsuffix\n");
+    await fs.writeFile(path, original);
+    await read();
+    await fs.writeFile(path, original.replace("START", "removed"));
+    const gone = await edit();
+    expect(gone.isError).toBe(true);
+    expect(gone.text).toContain("Start selector");
+    expect(await content()).toContain("removed");
+  });
+
+  it("keeps a whole-response ceiling for many ranges and for large edits without truncating the write", async () => {
+    await fs.writeFile(path, `START\n${"x\n".repeat(500)}END`);
+    const many = await read({ ranges: Array.from({ length: 100 }, () => selectors), maxLines: "all" });
+    expect(Buffer.byteLength(many.text)).toBeLessThanOrEqual(8192);
+    expect(many.text).toContain("Output ceiling reached");
+    await fs.writeFile(path, original);
+    const replacement = Array.from({ length: 2000 }, (_, index) => `generated line ${index}`).join("\n");
+    const large = await edit({ edits: [{ ...selectors, replacement }] });
+    expect(large.isError).toBe(false);
+    expect(Buffer.byteLength(large.text)).toBeLessThanOrEqual(8192);
+    expect(large.text.split("\n").length).toBeLessThanOrEqual(200);
+    expect(large.text).toContain("Diff preview truncated");
+    expect(await content()).toBe(`prefix\n${replacement}\nsuffix\n`);
+  });
+
+  it.each(["", "新", "新\n", "新\r", "START\r\nEND"])(
+    "preserves the BOM, CRLF and literal replacement %j",
+    async (replacement) => {
+      await fs.writeFile(path, "\uFEFFSTART\r\nEND\r\n後\n");
+      const writes = vi.spyOn(fs, "writeFile");
+      const result = await edit({ edits: [{ ...selectors, replacement }] });
+      const unchanged = replacement === "START\r\nEND";
+      expect(result.text).toContain(`1 edits | ${unchanged ? "unchanged" : "changed"}`);
+      expect(result.text).toContain(
+        `2 lines, 10 bytes → ${replacement.includes("\n") ? (replacement.endsWith("\n") ? 1 : 2) : replacement ? 1 : 0} lines, ${Buffer.byteLength(replacement)} bytes`,
+      );
+      expect(writes).toHaveBeenCalledTimes(unchanged ? 0 : 1);
+      expect(await fs.readFile(path)).toEqual(Buffer.from(`\uFEFF${replacement}\r\n後\n`));
+    },
+  );
+
+  it("preserves one initial BOM separately when deleting all editable content", async () => {
+    await fs.writeFile(path, "\uFEFF\uFEFFSTART\nEND\n");
+    const result = await edit({
+      edits: [{ start: before("\uFEFFSTART"), end: after("END\n"), replacement: "" }],
+    });
+    expect(result.isError).toBe(false);
+    expect(await fs.readFile(path)).toEqual(Buffer.from("\uFEFF"));
+  });
+
+  it.each([
+    Buffer.from([0xff]),
+    Buffer.from([0xc0, 0xaf]),
+    Buffer.from([0xed, 0xa0, 0x80]),
+    Buffer.from([0xe2, 0x82]),
+  ])("rejects malformed UTF-8 for both tools: %j", async (invalid) => {
+    // The anchors are present, so only strict decoding stands between the
+    // call and a whole-file rewrite that would corrupt these bytes.
+    const bytes = Buffer.concat([Buffer.from(original), invalid]);
+    await fs.writeFile(path, bytes);
+    const writes = vi.spyOn(fs, "writeFile");
+    expect((await edit()).isError).toBe(true);
+    expect((await read()).isError).toBe(true);
+    expect(await fs.readFile(path)).toEqual(bytes);
+    expect(writes).not.toHaveBeenCalled();
+  });
+
+  it("rejects missing files and unusable paths with bounded host errors", async () => {
+    for (const run of [edit, read]) {
+      const missing = await run({ path: join(directory, "missing.txt") });
+      expect(missing.isError).toBe(true);
+      expect(missing.text).toContain("No changes were made by this operation.");
+      expect(missing.text).toContain("ENOENT");
+      expect((await run({ path: "@" })).text).toContain("Path must be nonempty");
+      const long = await run({ path: join(directory, "x".repeat(20_000)) });
+      expect(long.text).toContain("ENAMETOOLONG");
+      expect(Buffer.byteLength(long.text)).toBeLessThanOrEqual(8192);
+    }
   });
 
   it("warns that the file may be partially modified when writing fails", async () => {
@@ -164,6 +249,30 @@ describe("boundary tools against real files", () => {
     expect(await content()).toBe("head\nSTART\nold\nEND\ntail\n");
   });
 
+  it("serves calls for one file in arrival order, however long each takes to locate it", async () => {
+    // The edit has more to do before it reaches the file (a slow roots answer
+    // and a permission check) than the read that arrives after it.
+    const slowRoots = async () => {
+      await new Promise((done) => setTimeout(done, 30));
+      return [directory];
+    };
+    const writable = {
+      "codex/sandbox-state": {
+        permissionProfile: {
+          type: "managed",
+          file_system: {
+            type: "restricted",
+            entries: [{ path: { type: "path", path: directory }, access: "write" }],
+          },
+        },
+      },
+    };
+    const edited = edit({ path: "target.txt" }, { meta: writable, roots: slowRoots });
+    const seen = read({ ranges: [{ start: before("prefix"), end: after("suffix") }] });
+    expect((await edited).isError).toBe(false);
+    expect((await seen).text).toContain("prefix\nnew\nsuffix");
+  });
+
   describe("input validation", () => {
     it("rejects malformed arguments before touching the file", async () => {
       const writes = vi.spyOn(fs, "writeFile");
@@ -178,6 +287,14 @@ describe("boundary tools against real files", () => {
       expect(result.text).toContain("arguments.edits[0].replacement: is required");
       expect(result.text).toContain("arguments.edits[0].extra: is not a known property");
       expect(writes).not.toHaveBeenCalled();
+    });
+
+    it("does not mistake inherited object members for declared properties", async () => {
+      for (const name of ["constructor", "toString", "hasOwnProperty"]) {
+        const result = await read({ [name]: "x" });
+        expect(result.isError).toBe(true);
+        expect(result.text).toContain(`arguments.${name}: is not a known property`);
+      }
     });
 
     it("accepts a positive integer or all for maxLines and nothing else", async () => {
@@ -230,6 +347,12 @@ describe("boundary tools against real files", () => {
     it("prefers the Codex working directory over roots", async () => {
       const meta = { "codex/sandbox-state": { sandboxCwd: pathToFileURL(directory).href } };
       expect((await relativeRead({ meta, roots: async () => [tmpdir()] })).isError).toBe(false);
+    });
+
+    it("ignores a Codex working directory that is not absolute", async () => {
+      const meta = { "codex/sandbox-state": { sandboxCwd: "relative/place" } };
+      expect((await relativeRead({ meta })).text).toContain("workspace directory is unknown");
+      expect((await relativeRead({ meta, roots: async () => [directory] })).isError).toBe(false);
     });
 
     it("never falls back to the server's own working directory", async () => {
@@ -308,6 +431,58 @@ describe("boundary tools against real files", () => {
       } finally {
         await fs.rm(outside, { recursive: true, force: true });
       }
+    });
+
+    it("reads the profile from either metadata key Codex uses", async () => {
+      const state = (profile([root]) as Record<string, unknown>)["codex/sandbox-state"];
+      expect((await edit({}, withMeta({ "codex/sandbox-state-meta": state }))).isError).toBe(true);
+      expect(await content()).toBe(original);
+    });
+
+    it("refuses when no entry covers the target or the covering access is not write", async () => {
+      const elsewhere = { path: { type: "path", path: join(directory, "elsewhere") }, access: "write" };
+      expect((await edit({}, withMeta(profile([elsewhere])))).isError).toBe(true);
+      expect((await edit({}, withMeta(profile([])))).isError).toBe(true);
+      for (const access of ["none", "deny", undefined]) {
+        const entry = { path: { type: "path", path: directory }, access };
+        expect((await edit({}, withMeta(profile([root, entry])))).isError).toBe(true);
+      }
+      expect(await content()).toBe(original);
+    });
+
+    it("lets the entry without write access win a tie, in either order", async () => {
+      const readOnly = { path: { type: "path", path: directory }, access: "read" };
+      for (const entries of [[workspace(), readOnly], [readOnly, workspace()]]) {
+        expect((await edit({}, withMeta(profile(entries)))).isError).toBe(true);
+      }
+      expect(await content()).toBe(original);
+    });
+
+    it("compares entry paths after resolving symlinks", async () => {
+      const alias = `${directory}-alias`;
+      await fs.symlink(directory, alias);
+      try {
+        const viaAlias = { path: { type: "path", path: alias }, access: "write" };
+        expect((await edit({}, withMeta(profile([root, viaAlias])))).isError).toBe(false);
+      } finally {
+        await fs.rm(alias);
+      }
+    });
+
+    it("places the temporary-directory kinds and ignores kinds it cannot place", async () => {
+      // The test directory lives under the system temporary directory.
+      for (const kind of ["slash_tmp", "tmpdir"]) {
+        vi.stubEnv("TMPDIR", "/tmp");
+        const temporary = { path: { type: "special", value: { kind } }, access: "write" };
+        const placed = directory.startsWith("/tmp/");
+        expect((await edit({}, withMeta(profile([root, temporary])))).isError).toBe(!placed);
+        await fs.writeFile(path, original);
+        vi.unstubAllEnvs();
+      }
+      const unplacedWrite = { path: { type: "special", value: { kind: "project_roots" } }, access: "write" };
+      expect((await edit({}, withMeta(profile([root, unplacedWrite])))).isError).toBe(true);
+      const unplacedRead = { path: { type: "glob_pattern", pattern: "**" }, access: "read" };
+      expect((await edit({}, withMeta(profile([root, workspace(), unplacedRead])))).isError).toBe(false);
     });
 
     it("does not limit writes without a restricted profile", async () => {

@@ -53,10 +53,13 @@ export function validate(schema: JsonSchema, value: unknown, at = "arguments"): 
   } else if (schema.type === "object") {
     const fields = value as Record<string, unknown>;
     for (const name of schema.required ?? []) {
-      if (!(name in fields)) problems.push(`${at}.${name}: is required`);
+      if (!Object.hasOwn(fields, name)) problems.push(`${at}.${name}: is required`);
     }
     for (const [name, field] of Object.entries(fields)) {
-      const property = schema.properties?.[name];
+      const property =
+        schema.properties && Object.hasOwn(schema.properties, name)
+          ? schema.properties[name]
+          : undefined;
       if (property) problems.push(...validate(property, field, `${at}.${name}`));
       else if (schema.additionalProperties === false) problems.push(`${at}.${name}: is not a known property`);
     }

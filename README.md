@@ -70,7 +70,7 @@ A failure names the entry, the selector, and the cause, suggests a correction, a
 
 - **Plain text only.** Results are text in every harness; there is no native diff view.
 - **Reading is not protection against stale content.** Editing resolves anchors against the file as it is at that moment and overwrites whatever is between them. There are no snapshots, selection IDs, or reservations.
-- **No coordination with other tools.** Calls for the same file, including through symlinks, run one at a time within one server process. The harness's own edit tools, other processes, and editors are not covered. A harness that tracks which files it has read may ask for a re-read after `boundary_edit` changed one.
+- **No coordination with other tools.** Calls for the same file, including through symlinks, run one at a time and in arrival order within one server process. The harness's own edit tools, other processes, and editors are not covered. A harness that tracks which files it has read may ask for a re-read after `boundary_edit` changed one.
 - **One UTF-8 file per call.** An initial byte order mark is preserved and excluded from content and counts. Malformed UTF-8 is rejected. Line endings, indentation, and Unicode are never normalized. There are no cross-file transactions.
 - **Literal anchors only.** No line numbers, occurrence counts, regular expressions, fuzzy matching, or syntax awareness.
 - **A started call runs to completion.** Cancellation requests are ignored, so a write is never abandoned midway.
@@ -117,7 +117,7 @@ args = ["/absolute/path/to/boundary-edit/server/boundary-edit.mjs"]
 default_tools_approval_mode = "approve"
 ```
 
-Codex does not sandbox MCP servers. `boundary_edit` therefore honors the session's permission profile itself: in a read-only session, or for a path the profile does not make writable, it refuses and leaves the file unchanged, even after you approve the call. This follows your chosen mode; it is not a security boundary.
+Codex does not sandbox MCP servers. `boundary_edit` therefore honors the session's permission profile itself: in a read-only session, or for a path the profile does not make writable, it refuses and leaves the file unchanged, even after you approve the call. This follows your chosen mode; it is not a security boundary, and it understands plain path entries and the root and temporary-directory entries only.
 
 ### omp (Oh My Pi)
 
@@ -147,7 +147,7 @@ An MCP server you have configured yourself under the name `boundary-edit` takes 
 
 ## Verification status
 
-What has been observed with this plugin, per harness: in Claude Code and Codex, a model called both tools. In omp, OpenCode, and Antigravity, the harness started the server and listed both tools; a model-driven call has not been observed there. Details and the routes used are in [docs/topics/harness-loading.md](docs/topics/harness-loading.md).
+Model-driven calls of both tools have been observed in Claude Code and Codex. In omp, OpenCode, and Antigravity the server was observed to start and list its tools, but not yet a model-driven call. [docs/topics/harness-loading.md](docs/topics/harness-loading.md) keeps the current per-harness record.
 
 ## Development
 
@@ -161,7 +161,7 @@ npm run check     # types, bundle freshness, tests, plugin validators
 npm pack --dry-run
 ```
 
-`npm run check` needs the Claude Code and Antigravity CLIs for their plugin validators. `diff` and `esbuild` are pinned because they determine the committed bundle; other development dependencies float and no lockfile is committed. Contributor guidance is in [AGENTS.md](AGENTS.md); how each harness loads the plugin is in [docs/topics/harness-loading.md](docs/topics/harness-loading.md).
+Development needs Node 22.18 or newer, because the build script is TypeScript run directly by Node, and `npm run check` needs the Claude Code and Antigravity CLIs for their plugin validators. No lockfile is committed. Contributor guidance is in [AGENTS.md](AGENTS.md); how each harness loads the plugin is in [docs/topics/harness-loading.md](docs/topics/harness-loading.md).
 
 ## License and provenance
 

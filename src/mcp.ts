@@ -1,4 +1,3 @@
-import { createInterface } from "node:readline";
 import type { Readable, Writable } from "node:stream";
 import { fileURLToPath } from "node:url";
 
@@ -31,7 +30,8 @@ export interface ServerOptions {
 }
 
 // Newest first. A client asking for anything else is offered the newest.
-const protocolVersions = ["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"];
+// Earlier revisions require JSON-RPC batches, which this server does not accept.
+const protocolVersions = ["2025-11-25", "2025-06-18"];
 const methodNotFound = -32601;
 const invalidParams = -32602;
 
@@ -56,7 +56,12 @@ export function serve(options: ServerOptions, input: Readable, output: Writable)
   let nextId = 0;
 
   const send = (message: Message) => {
-    output.write(`${JSON.stringify({ jsonrpc: "2.0", ...message })}\n`);
+    // Escape the separators some line readers split on, so a reply stays one line for any client.
+    const line = JSON.stringify({ jsonrpc: "2.0", ...message }).replace(
+      /[\u2028\u2029]/g,
+      (separator) => (separator === "\u2028" ? "\\u2028" : "\\u2029"),
+    );
+    output.write(`${line}\n`);
   };
   const fail = (id: Message["id"], code: number, message: string) =>
     send({ id, error: { code, message } });
@@ -85,8 +90,15 @@ export function serve(options: ServerOptions, input: Readable, output: Writable)
       });
       send({ id, method: "roots/list" });
     });
-  // One request serves every call until the client announces a change.
-  const listRoots = async () => (clientHasRoots ? (roots ??= requestRoots()) : undefined);
+  // One answer serves every call until the client announces a change. A
+  // request that failed or timed out is not remembered, so the next call asks again.
+  const listRoots = async () => {
+    if (!clientHasRoots) return undefined;
+    const request = (roots ??= requestRoots());
+    const listed = await request;
+    if (listed === undefined && roots === request) roots = undefined;
+    return listed;
+  };
 
   const call = async (id: Message["id"], params: Message["params"]) => {
     const tool = options.tools.find((candidate) => candidate.name === params?.name);
@@ -150,22 +162,38 @@ export function serve(options: ServerOptions, input: Readable, output: Writable)
     }
   };
 
+  const receive = (line: string) => {
+    if (!line.trim()) return;
+    let message: unknown;
+    try {
+      message = JSON.parse(line);
+    } catch {
+      return fail(null, -32700, "Parse error");
+    }
+    if (!message || typeof message !== "object" || Array.isArray(message)) {
+      return fail(null, -32600, "Invalid request");
+    }
+    handle(message as Message);
+  };
+
   return new Promise<void>((resolve) => {
-    const lines = createInterface({ input, crlfDelay: Number.POSITIVE_INFINITY });
-    lines.on("line", (line) => {
-      if (!line.trim()) return;
-      let message: unknown;
-      try {
-        message = JSON.parse(line);
-      } catch {
-        return fail(null, -32700, "Parse error");
+    // Messages end at a line feed only. Generic line readers also split at
+    // U+2028 and U+2029, which JSON carries unescaped inside strings.
+    let buffered = "";
+    input.setEncoding("utf8");
+    input.on("data", (chunk: string) => {
+      buffered += chunk;
+      for (let end = buffered.indexOf("\n"); end !== -1; end = buffered.indexOf("\n")) {
+        const line = buffered.slice(0, end);
+        buffered = buffered.slice(end + 1);
+        receive(line.endsWith("\r") ? line.slice(0, -1) : line);
       }
-      if (!message || typeof message !== "object" || Array.isArray(message)) {
-        return fail(null, -32600, "Invalid request");
-      }
-      handle(message as Message);
     });
-    lines.on("close", () => {
+    input.on("end", () => {
+      receive(buffered);
+      // The client is gone: stop waiting for its answers so started calls can finish.
+      for (const answer of pending.values()) answer({});
+      pending.clear();
       void Promise.all(running).then(() => resolve());
     });
   });

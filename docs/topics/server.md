@@ -25,21 +25,25 @@ Each input rule is stated once, in the JSON Schema objects in `tools.ts`. The cl
 
 A relative path resolves against Codex's `sandboxCwd` for that call when present, otherwise against the single root the client reports. Several roots or none is an error asking for an absolute path. The server's own working directory is never consulted, because three harnesses start the server in the plugin directory. When the input was relative, results show the resolved absolute path, since the workspace root does not follow an agent into a subdirectory or another worktree.
 
-Roots are requested from the client the first time a call needs them, reused until the client sends `notifications/roots/list_changed`, and treated as absent when the client does not answer within three seconds.
+Roots are requested from the client the first time a call needs them and reused until the client sends `notifications/roots/list_changed`. A request the client fails or does not answer within three seconds counts as no roots for that call only; the next call asks again.
 
-Under Codex, `boundary_edit` checks the session's permission profile before reading the file. Only a `restricted` file-system policy limits writes. The most specific entry covering the target decides; target and entry paths are compared after resolving symlinks; a tie goes to the entry without write access; entries of an unknown kind are ignored. This follows the operator's chosen mode and is not a security boundary, since Codex does not sandbox the server. A profile shape the check does not recognize disables it silently rather than blocking edits. The shape Codex sends for unrestricted access has not been observed.
+Calls for one file run one at a time and in the order they arrived, including through symlink aliases. `withFileQueue` admits calls strictly in arrival order before it locates the file, so a call that needs longer to resolve its path or check permissions cannot be overtaken by a later one. A tool must enter the queue synchronously when its request is received; awaiting anything before that reintroduces the race.
+
+Under Codex, `boundary_edit` checks the session's permission profile before reading the file. Only a `restricted` file-system policy limits writes. The most specific entry covering the target decides; target and entry paths are compared after resolving symlinks; a tie goes to the entry without write access; and a target no entry covers is refused. This follows the operator's chosen mode and is not a security boundary, since Codex does not sandbox the server.
+
+The check places `path` entries and the special kinds `root`, `slash_tmp`, and `tmpdir`, which are the ones Codex 0.169.0 was observed to send. Any other entry is ignored, in both directions: an ignored write grant can refuse an edit Codex would allow, and an ignored read-only or deny entry can allow one Codex would not. Codex's source also defines `project_roots`, `minimal`, a glob path type, and a `deny` access; whether it sends them unresolved was not observed. A policy whose type is not `restricted` disables the check, and the shape sent for unrestricted access has not been observed.
 
 The server declares both `codex/sandbox-state` and `codex/sandbox-state-meta` as experimental capabilities and reads either key. Which declaration produces which key has not been separated; do not remove one without checking against Codex.
 
 ## Protocol
 
-`mcp.ts` supports the protocol versions it lists and offers the newest to a client that asks for anything else. Every request it does not implement gets a JSON-RPC "method not found" error; clients that probe newer methods depend on that to fall back. Notifications other than the roots change are ignored, including cancellation: a started call runs to completion.
+`mcp.ts` supports the protocol versions it lists and offers the newest to a client that asks for anything else. Earlier revisions are left out because they require JSON-RPC batches. Input is split at line feeds only and replies escape U+2028 and U+2029: JSON carries those unescaped inside strings, and Node's `readline`, which splits on them, turned one request into two unparseable fragments. Every request it does not implement gets a JSON-RPC "method not found" error; clients that probe newer methods depend on that to fall back. Notifications other than the roots change are ignored, including cancellation: a started call runs to completion.
 
 Failures of a tool are results with `isError: true`. Only an unknown tool name is a protocol error.
 
 ## Bundle
 
-`npm run build` writes the bundle with esbuild; `npm run build:check`, part of `npm run check`, rebuilds in memory and fails on any difference. Commit the bundle with the source change that altered it. `diff` and `esbuild` are pinned to exact versions because a different version changes the committed bytes; bump them deliberately and rebuild. The bundle targets Node 20, which the README states as the requirement.
+`npm run build` writes the bundle with esbuild; `npm run build:check`, part of `npm run check`, rebuilds in memory and fails on any difference. Commit the bundle with the source change that altered it. `diff` and `esbuild` are pinned, for the reason in the decision record; bump them deliberately and rebuild. The bundle embeds the paths of bundled modules as comments, so build from a plain `npm install`: a symlinked or pnpm-style `node_modules` produces different bytes. The bundle targets Node 20, the user requirement in the README. The build script itself is TypeScript run directly by Node, which needs Node 22.18 or newer.
 
 `tests/server.test.ts` runs the committed bundle as a child process, so it tests what harnesses run and fails on a stale bundle only through the separate freshness check. Unit tests beside the sources cover the core and the tool layer directly.
 

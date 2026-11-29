@@ -165,13 +165,15 @@ async function edit(params: EditInput, context: CallContext) {
   let writeStarted = false;
   let text = "";
   let shown = params.path;
-  try {
+  const locate = async () => {
     const target = await resolveTarget(params.path, context);
-    const { absolutePath } = target;
     shown = target.shown;
-    const denial = await codexWriteDenial(context.meta, absolutePath);
+    const denial = await codexWriteDenial(context.meta, target.absolutePath);
     if (denial) throw new Error(denial);
-    return await withFileQueue(absolutePath, async () => {
+    return target.absolutePath;
+  };
+  try {
+    return await withFileQueue(locate, async (absolutePath) => {
       const current = await readCurrentFile(absolutePath);
       text = current.text;
       const result = replaceRanges(text, params.edits);
@@ -218,12 +220,14 @@ async function edit(params: EditInput, context: CallContext) {
 
 async function read(params: ReadInput, context: CallContext) {
   let shown = params.path;
-  try {
+  const locate = async () => {
     const target = await resolveTarget(params.path, context);
-    const { absolutePath } = target;
     shown = target.shown;
+    return target.absolutePath;
+  };
+  try {
     // Queue only this read: no reservation persists for a later edit.
-    const report = await withFileQueue(absolutePath, async () => {
+    const report = await withFileQueue(locate, async (absolutePath) => {
       const { text } = await readCurrentFile(absolutePath);
       return readFeedback(shown, text, resolveRanges(text, params.ranges), params.maxLines);
     });

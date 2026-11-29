@@ -150,6 +150,13 @@ describe("bundled MCP server over stdio", () => {
     const missing = await client.call("boundary_read", { path, ranges: [selectors] });
     expect(missing.isError).toBe(true);
     expect(missing.text).toContain('Start selector "START": missing.');
+    // U+2028 travels unescaped in JSON; the request must still be one message.
+    const separator = await client.call("boundary_edit", {
+      path,
+      edits: [{ start: { text: "new", side: "before" }, end: { text: "new", side: "after" }, replacement: "a\u2028b" }],
+    });
+    expect(separator.isError).toBe(false);
+    expect(await fs.readFile(path, "utf8")).toBe("prefix\na\u2028b\nsuffix\n");
     const invalid = await client.call("boundary_read", { path });
     expect(invalid.text).toContain("arguments.ranges: is required");
     const unknown = await client.request("tools/call", { name: "nope", arguments: {} });

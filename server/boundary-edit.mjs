@@ -6,7 +6,7 @@ var version = "0.1.0";
 
 // src/codex.ts
 import { tmpdir } from "node:os";
-import { parse, sep } from "node:path";
+import { isAbsolute, parse, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 
 // src/files.ts
@@ -33,17 +33,27 @@ async function canonicalPath(path) {
   }
 }
 var queues = /* @__PURE__ */ new Map();
-async function withFileQueue(path, operation) {
-  const key = await canonicalPath(path);
-  const previous = queues.get(key) ?? Promise.resolve();
-  const next = previous.then(operation, operation);
-  const settled = next.catch(() => void 0);
-  queues.set(key, settled);
-  try {
-    return await next;
-  } finally {
-    if (queues.get(key) === settled) queues.delete(key);
-  }
+var admissions = Promise.resolve();
+function withFileQueue(locate, operation) {
+  const admitted = admissions.then(async () => {
+    const path = await locate();
+    const key = await canonicalPath(path);
+    const result = (queues.get(key) ?? Promise.resolve()).then(() => operation(path));
+    const settled = result.then(
+      () => void 0,
+      () => void 0
+    );
+    queues.set(key, settled);
+    void settled.then(() => {
+      if (queues.get(key) === settled) queues.delete(key);
+    });
+    return { result };
+  });
+  admissions = admitted.then(
+    () => void 0,
+    () => void 0
+  );
+  return admitted.then(({ result }) => result);
 }
 
 // src/codex.ts
@@ -57,8 +67,8 @@ function sandboxState(meta) {
 }
 function codexSandboxCwd(meta) {
   const cwd = sandboxState(meta)?.sandboxCwd;
-  if (typeof cwd !== "string" || !cwd) return void 0;
-  if (!cwd.startsWith("file:")) return cwd;
+  if (typeof cwd !== "string") return void 0;
+  if (!cwd.startsWith("file:")) return isAbsolute(cwd) ? cwd : void 0;
   try {
     return fileURLToPath(cwd);
   } catch {
@@ -98,9 +108,8 @@ async function codexWriteDenial(meta, path) {
 }
 
 // src/mcp.ts
-import { createInterface } from "node:readline";
 import { fileURLToPath as fileURLToPath2 } from "node:url";
-var protocolVersions = ["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"];
+var protocolVersions = ["2025-11-25", "2025-06-18"];
 var methodNotFound = -32601;
 var invalidParams = -32602;
 function serve(options, input, output) {
@@ -110,7 +119,11 @@ function serve(options, input, output) {
   let roots;
   let nextId = 0;
   const send = (message) => {
-    output.write(`${JSON.stringify({ jsonrpc: "2.0", ...message })}
+    const line = JSON.stringify({ jsonrpc: "2.0", ...message }).replace(
+      /[\u2028\u2029]/g,
+      (separator) => separator === "\u2028" ? "\\u2028" : "\\u2029"
+    );
+    output.write(`${line}
 `);
   };
   const fail = (id, code, message) => send({ id, error: { code, message } });
@@ -136,7 +149,13 @@ function serve(options, input, output) {
     });
     send({ id, method: "roots/list" });
   });
-  const listRoots = async () => clientHasRoots ? roots ??= requestRoots() : void 0;
+  const listRoots = async () => {
+    if (!clientHasRoots) return void 0;
+    const request = roots ??= requestRoots();
+    const listed = await request;
+    if (listed === void 0 && roots === request) roots = void 0;
+    return listed;
+  };
   const call = async (id, params) => {
     const tool2 = options.tools.find((candidate) => candidate.name === params?.name);
     if (!tool2) return fail(id, invalidParams, `Unknown tool: ${String(params?.name)}`);
@@ -194,22 +213,34 @@ function serve(options, input, output) {
       fail(id, methodNotFound, `Method not found: ${method}`);
     }
   };
+  const receive = (line) => {
+    if (!line.trim()) return;
+    let message;
+    try {
+      message = JSON.parse(line);
+    } catch {
+      return fail(null, -32700, "Parse error");
+    }
+    if (!message || typeof message !== "object" || Array.isArray(message)) {
+      return fail(null, -32600, "Invalid request");
+    }
+    handle(message);
+  };
   return new Promise((resolve3) => {
-    const lines = createInterface({ input, crlfDelay: Number.POSITIVE_INFINITY });
-    lines.on("line", (line) => {
-      if (!line.trim()) return;
-      let message;
-      try {
-        message = JSON.parse(line);
-      } catch {
-        return fail(null, -32700, "Parse error");
+    let buffered = "";
+    input.setEncoding("utf8");
+    input.on("data", (chunk) => {
+      buffered += chunk;
+      for (let end = buffered.indexOf("\n"); end !== -1; end = buffered.indexOf("\n")) {
+        const line = buffered.slice(0, end);
+        buffered = buffered.slice(end + 1);
+        receive(line.endsWith("\r") ? line.slice(0, -1) : line);
       }
-      if (!message || typeof message !== "object" || Array.isArray(message)) {
-        return fail(null, -32600, "Invalid request");
-      }
-      handle(message);
     });
-    lines.on("close", () => {
+    input.on("end", () => {
+      receive(buffered);
+      for (const answer of pending.values()) answer({});
+      pending.clear();
       void Promise.all(running).then(() => resolve3());
     });
   });
@@ -217,7 +248,7 @@ function serve(options, input, output) {
 
 // src/tools.ts
 import { promises as fs2 } from "node:fs";
-import { isAbsolute, resolve as resolve2 } from "node:path";
+import { isAbsolute as isAbsolute2, resolve as resolve2 } from "node:path";
 
 // node_modules/diff/libesm/diff/base.js
 var Diff = class {
@@ -935,10 +966,10 @@ function validate(schema, value, at = "arguments") {
   } else if (schema.type === "object") {
     const fields = value;
     for (const name of schema.required ?? []) {
-      if (!(name in fields)) problems.push(`${at}.${name}: is required`);
+      if (!Object.hasOwn(fields, name)) problems.push(`${at}.${name}: is required`);
     }
     for (const [name, field] of Object.entries(fields)) {
-      const property = schema.properties?.[name];
+      const property = schema.properties && Object.hasOwn(schema.properties, name) ? schema.properties[name] : void 0;
       if (property) problems.push(...validate(property, field, `${at}.${name}`));
       else if (schema.additionalProperties === false) problems.push(`${at}.${name}: is not a known property`);
     }
@@ -1041,7 +1072,7 @@ function diagnosticError(text, error) {
 }
 async function resolveTarget(path, context) {
   const local = expandPath(path);
-  if (isAbsolute(local)) return { absolutePath: resolve2(local), shown: path };
+  if (isAbsolute2(local)) return { absolutePath: resolve2(local), shown: path };
   const base = await baseDirectory({
     sandboxCwd: codexSandboxCwd(context.meta),
     roots: context.roots
@@ -1053,13 +1084,15 @@ async function edit(params, context) {
   let writeStarted = false;
   let text = "";
   let shown = params.path;
-  try {
+  const locate = async () => {
     const target = await resolveTarget(params.path, context);
-    const { absolutePath } = target;
     shown = target.shown;
-    const denial = await codexWriteDenial(context.meta, absolutePath);
+    const denial = await codexWriteDenial(context.meta, target.absolutePath);
     if (denial) throw new Error(denial);
-    return await withFileQueue(absolutePath, async () => {
+    return target.absolutePath;
+  };
+  try {
+    return await withFileQueue(locate, async (absolutePath) => {
       const current = await readCurrentFile(absolutePath);
       text = current.text;
       const result = replaceRanges(text, params.edits);
@@ -1096,11 +1129,13 @@ ${diff.text}` : "")).text;
 }
 async function read(params, context) {
   let shown = params.path;
-  try {
+  const locate = async () => {
     const target = await resolveTarget(params.path, context);
-    const { absolutePath } = target;
     shown = target.shown;
-    const report = await withFileQueue(absolutePath, async () => {
+    return target.absolutePath;
+  };
+  try {
+    const report = await withFileQueue(locate, async (absolutePath) => {
       const { text } = await readCurrentFile(absolutePath);
       return readFeedback(shown, text, resolveRanges(text, params.ranges), params.maxLines);
     });

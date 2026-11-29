@@ -1,5 +1,5 @@
 import { tmpdir } from "node:os";
-import { parse, sep } from "node:path";
+import { isAbsolute, parse, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { canonicalPath } from "./files.js";
 
@@ -25,8 +25,8 @@ function sandboxState(meta: unknown) {
 /** The working directory Codex reports for this call. */
 export function codexSandboxCwd(meta: unknown) {
   const cwd = sandboxState(meta)?.sandboxCwd;
-  if (typeof cwd !== "string" || !cwd) return undefined;
-  if (!cwd.startsWith("file:")) return cwd;
+  if (typeof cwd !== "string") return undefined;
+  if (!cwd.startsWith("file:")) return isAbsolute(cwd) ? cwd : undefined;
   try {
     return fileURLToPath(cwd);
   } catch {
