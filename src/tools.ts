@@ -21,8 +21,6 @@ export interface CallContext {
   meta: unknown;
   /** Workspace roots the client reports; undefined when it reports none. */
   roots: () => Promise<string[] | undefined>;
-  /** The server's working directory, when it is usable as a workspace. */
-  fallbackDirectory: string | undefined;
 }
 
 export interface ToolResult {
@@ -61,7 +59,7 @@ const pathSchema: JsonSchema = {
   type: "string",
   minLength: 1,
   description:
-    "Existing UTF-8 file. Prefer an absolute path; a relative path resolves against the workspace and fails when the workspace is unknown. Supports ~/ and a leading @.",
+    "Existing UTF-8 file. Prefer an absolute path. A relative path resolves against the session's workspace root, not a subdirectory or worktree you have moved into, and fails when no single root is known. Supports ~/ and a leading @.",
 };
 const endpointSchema: JsonSchema = {
   type: "object",
@@ -148,22 +146,29 @@ function diagnosticError(text: string, error: unknown) {
     : error;
 }
 
+/**
+ * The file a call addresses, and the path to show for it. A relative path is
+ * shown resolved, so the result states which file was actually used.
+ */
 async function resolveTarget(path: string, context: CallContext) {
   const local = expandPath(path);
-  if (isAbsolute(local)) return resolve(local);
+  if (isAbsolute(local)) return { absolutePath: resolve(local), shown: path };
   const base = await baseDirectory({
     sandboxCwd: codexSandboxCwd(context.meta),
     roots: context.roots,
-    fallback: context.fallbackDirectory,
   });
-  return resolve(base, local);
+  const absolutePath = resolve(base, local);
+  return { absolutePath, shown: absolutePath };
 }
 
 async function edit(params: EditInput, context: CallContext) {
   let writeStarted = false;
   let text = "";
+  let shown = params.path;
   try {
-    const absolutePath = await resolveTarget(params.path, context);
+    const target = await resolveTarget(params.path, context);
+    const { absolutePath } = target;
+    shown = target.shown;
     const denial = await codexWriteDenial(context.meta, absolutePath);
     if (denial) throw new Error(denial);
     return await withFileQueue(absolutePath, async () => {
@@ -186,7 +191,7 @@ async function edit(params: EditInput, context: CallContext) {
       const changed = !current.bytes.equals(next);
       const diff = boundedOutput(generateDiffString(text, result.text));
       const summary = boundedOutput(
-        `${displayPath(params.path)} | ${result.entries.length} edits | ${changed ? "changed" : "unchanged"}\n` +
+        `${displayPath(shown)} | ${result.entries.length} edits | ${changed ? "changed" : "unchanged"}\n` +
           result.entries
             .map(
               (entry) =>
@@ -194,7 +199,7 @@ async function edit(params: EditInput, context: CallContext) {
             )
             .join("\n") +
           (diff.truncated
-            ? "\n[Diff preview truncated; use read to inspect the resulting file.]"
+            ? "\n[Diff preview truncated; read the file to inspect the result.]"
             : ""),
       ).text;
       const output = boundedOutput(summary + (diff.text ? `\n\n${diff.text}` : "")).text;
@@ -207,23 +212,26 @@ async function edit(params: EditInput, context: CallContext) {
       return { text: output, isError: false };
     });
   } catch (error) {
-    throw operationError("boundary_edit", params.path, diagnosticError(text, error), writeStarted);
+    throw operationError("boundary_edit", shown, diagnosticError(text, error), writeStarted);
   }
 }
 
 async function read(params: ReadInput, context: CallContext) {
+  let shown = params.path;
   try {
-    const absolutePath = await resolveTarget(params.path, context);
+    const target = await resolveTarget(params.path, context);
+    const { absolutePath } = target;
+    shown = target.shown;
     // Queue only this read: no reservation persists for a later edit.
     const report = await withFileQueue(absolutePath, async () => {
       const { text } = await readCurrentFile(absolutePath);
-      return readFeedback(params.path, text, resolveRanges(text, params.ranges), params.maxLines);
+      return readFeedback(shown, text, resolveRanges(text, params.ranges), params.maxLines);
     });
     // Any invalid range flags the call, keeping successful content and every
     // available diagnostic without re-truncating complete sections.
     return { text: report.text, isError: report.failed };
   } catch (error) {
-    throw operationError("boundary_read", params.path, error, false);
+    throw operationError("boundary_read", shown, error, false);
   }
 }
 

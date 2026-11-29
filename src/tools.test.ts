@@ -10,11 +10,7 @@ const after = (text: string) => ({ text, side: "after" as const });
 const selectors = { start: before("START"), end: after("END") };
 const entry = { ...selectors, replacement: "new" };
 const original = "prefix\nSTART\nold\nEND\nsuffix\n";
-const noClient: CallContext = {
-  meta: undefined,
-  roots: async () => undefined,
-  fallbackDirectory: undefined,
-};
+const noClient: CallContext = { meta: undefined, roots: async () => undefined };
 const [editTool, readTool] = tools;
 if (!editTool || !readTool) throw new Error("Expected two tools");
 
@@ -208,8 +204,21 @@ describe("boundary tools against real files", () => {
       expect(result.text).toContain("Pass an absolute path.");
     });
 
-    it("resolves against the single reported root", async () => {
-      expect((await relativeRead({ roots: async () => [directory] })).isError).toBe(false);
+    it("resolves against the single reported root and shows the resolved file", async () => {
+      const result = await relativeRead({ roots: async () => [directory] });
+      expect(result.isError).toBe(false);
+      expect(result.text.startsWith(`${JSON.stringify(path)} | 1 ranges`)).toBe(true);
+      const absolute = await read();
+      expect(absolute.text.startsWith(`${JSON.stringify(path)} | 1 ranges`)).toBe(true);
+    });
+
+    it("names the resolved file when a relative edit fails", async () => {
+      const result = await edit(
+        { path: "missing.txt" },
+        { ...noClient, roots: async () => [directory] },
+      );
+      expect(result.isError).toBe(true);
+      expect(result.text).toContain(JSON.stringify(join(directory, "missing.txt")));
     });
 
     it("refuses to guess between several roots", async () => {
@@ -218,19 +227,19 @@ describe("boundary tools against real files", () => {
       expect(result.text).toContain("2 workspace roots");
     });
 
-    it("prefers the Codex working directory over roots and the fallback", async () => {
+    it("prefers the Codex working directory over roots", async () => {
       const meta = { "codex/sandbox-state": { sandboxCwd: pathToFileURL(directory).href } };
-      const result = await relativeRead({
-        meta,
-        roots: async () => [tmpdir()],
-        fallbackDirectory: tmpdir(),
-      });
-      expect(result.isError).toBe(false);
+      expect((await relativeRead({ meta, roots: async () => [tmpdir()] })).isError).toBe(false);
     });
 
-    it("uses the fallback directory only when the client reports no roots", async () => {
-      expect((await relativeRead({ fallbackDirectory: directory })).isError).toBe(false);
-      expect((await relativeRead({ roots: async () => [], fallbackDirectory: directory })).isError).toBe(false);
+    it("never falls back to the server's own working directory", async () => {
+      const here = process.cwd();
+      process.chdir(directory);
+      try {
+        expect((await relativeRead({ roots: async () => [] })).isError).toBe(true);
+      } finally {
+        process.chdir(here);
+      }
     });
 
     it("accepts a leading @ and ~/ without a workspace", async () => {
