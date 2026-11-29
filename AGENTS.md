@@ -5,7 +5,7 @@
 ## Repository rules
 
 - All five harnesses use one shared core and one bundled stdio MCP server. Per-harness files only register that server with the harness (manifests, and a small registration module where a harness has no declarative manifest); do not implement the tools natively for any harness.
-- Installing and running the plugin in any harness must work from committed files alone: no runtime dependencies to install and nothing to generate or build on the user's machine. Generated files that ship are committed: edit `src/` and run `npm run build` rather than editing `server/boundary-edit.mjs`.
+- Installing and running the plugin in any harness must work from committed files alone: no runtime dependencies to install and nothing to generate or build on the user's machine. Generated files that ship are committed: edit `src/` and run `npm run bundle` rather than editing `server/boundary-edit.mjs`.
 - Verify harness loading only with isolated or project-local harness configuration. Do not install the working copy into the operator's live harness setup unless asked: a global install can load into every open session of that harness.
 - Never commit credentials, tokens, session data, or machine-specific absolute paths.
 - Preserve unrelated work. Use Conventional Commits with one concern per commit, through ordinary local `git commit` with the existing Git identity and signing configuration.
