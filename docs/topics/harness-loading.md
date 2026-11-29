@@ -39,7 +39,7 @@ Antigravity reads `mcp.json` while its `enable-agent-plugins-spec` flag is on an
 
 Claude Code, Codex, and omp's marketplace route copy the plugin into their own cache directories; Antigravity copies it into `~/.gemini/config/plugins/`. OpenCode's `opencode plugin add` installs the package with npm under `~/.cache/opencode/npm/…/node_modules/`. Node refuses to strip TypeScript types for files under `node_modules`, so a `.ts` entry point that works in the other four harnesses fails in OpenCode. Everything a harness executes is plain JavaScript.
 
-The OpenCode install honors the package's `files` list like any npm install from Git, so the bundle and the OpenCode module must both be listed there.
+The OpenCode install honors the package's `files` list like any npm install from Git, so the bundle and the OpenCode module must both be listed there. npm also "prepares" a Git dependency, installing its development dependencies, when `package.json` has a `build`, `prepare`, `prepack`, `preinstall`, `install`, or `postinstall` script. OpenCode's embedded npm cannot run that step and the install fails with "git dep preparation failed", so `package.json` must have no script by those names (the bundle script is `bundle` for this reason).
 
 ## OpenCode module
 

@@ -45,7 +45,7 @@ Failures of a tool are results with `isError: true`. Only an unknown tool name i
 
 ## Bundle
 
-`npm run build` writes the bundle with esbuild; `npm run build:check`, part of `npm run check`, rebuilds in memory and fails on any difference. Commit the bundle with the source change that altered it. `diff` and `esbuild` are pinned, for the reason in the decision record; bump them deliberately and rebuild. The bundle embeds the paths of bundled modules as comments, so build from a plain `npm install`: a symlinked or pnpm-style `node_modules` produces different bytes. The bundle targets Node 20, the user requirement in the README. The build script itself is TypeScript run directly by Node, which needs Node 22.18 or newer.
+`npm run bundle` writes the bundle with esbuild; `npm run bundle:check`, part of `npm run check`, rebuilds in memory and fails on any difference. Commit the bundle with the source change that altered it. `diff` and `esbuild` are pinned, for the reason in the decision record; bump them deliberately and rebuild. The bundle embeds the paths of bundled modules as comments, so build from a plain `npm install`: a symlinked or pnpm-style `node_modules` produces different bytes. The bundle targets Node 20, the user requirement in the README. The bundle script itself is TypeScript run directly by Node, which needs Node 22.18 or newer.
 
 `tests/server.test.ts` runs the committed bundle as a child process, so it tests what harnesses run and fails on a stale bundle only through the separate freshness check. Unit tests beside the sources cover the core and the tool layer directly.
 

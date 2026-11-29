@@ -116,7 +116,10 @@ describe("package", () => {
     const manifest = await json("package.json");
     expect(manifest).not.toHaveProperty("dependencies");
     expect(manifest).not.toHaveProperty("peerDependencies");
-    for (const hook of ["preinstall", "install", "postinstall", "prepublish", "prepare", "prepack", "postpack"]) {
+    // npm runs lifecycle scripts on install, and when it installs a Git
+    // dependency (OpenCode's route) any of these names, `build` included,
+    // makes it install the development dependencies and prepare the package.
+    for (const hook of ["preinstall", "install", "postinstall", "build", "prepublish", "prepare", "prepack", "postpack"]) {
       expect(manifest.scripts).not.toHaveProperty(hook);
     }
     expect(manifest.version).toMatch(/^\d+\.\d+\.\d+$/);

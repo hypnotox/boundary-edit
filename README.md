@@ -151,17 +151,17 @@ Model-driven calls of both tools have been observed in Claude Code and Codex. In
 
 ## Development
 
-Sources are TypeScript under [`src/`](src). [`server/boundary-edit.mjs`](server/boundary-edit.mjs) is generated from them by [`scripts/build.ts`](scripts/build.ts) and committed, because harnesses run it directly.
+Sources are TypeScript under [`src/`](src). [`server/boundary-edit.mjs`](server/boundary-edit.mjs) is generated from them by [`scripts/bundle.ts`](scripts/bundle.ts) and committed, because harnesses run it directly.
 
 ```bash
 npm install
-npm run build     # after changing src/
+npm run bundle    # after changing src/
 npm run check     # types, bundle freshness, tests, plugin validators
 ./awf check       # documentation bundle and generated workflow files
 npm pack --dry-run
 ```
 
-Development needs Node 22.18 or newer, because the build script is TypeScript run directly by Node, and `npm run check` needs the Claude Code and Antigravity CLIs for their plugin validators. No lockfile is committed. Contributor guidance is in [AGENTS.md](AGENTS.md); how each harness loads the plugin is in [docs/topics/harness-loading.md](docs/topics/harness-loading.md).
+Development needs Node 22.18 or newer, because the bundle script is TypeScript run directly by Node, and `npm run check` needs the Claude Code and Antigravity CLIs for their plugin validators. No lockfile is committed. Contributor guidance is in [AGENTS.md](AGENTS.md); how each harness loads the plugin is in [docs/topics/harness-loading.md](docs/topics/harness-loading.md).
 
 ## License and provenance
 

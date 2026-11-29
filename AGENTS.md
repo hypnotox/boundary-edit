@@ -21,7 +21,7 @@ Edit `AGENTS.md` and `CLAUDE.md` directly; they are author-owned (`./awf docs ag
 ## Commands and gates
 
 - `npm install`: development dependencies only; there is no lockfile. Development needs Node 22.18 or newer.
-- `npm run build`: regenerate the committed server bundle after changing `src/`.
+- `npm run bundle`: regenerate the committed server bundle after changing `src/`.
 - `npm run check`: types, bundle freshness, tests, and the Claude Code and Antigravity plugin validators (both CLIs must be installed). Use `npx vitest run <file>` for narrow feedback while editing.
 - `./awf render && ./awf check`: refresh the fixed AWF skills and launch infrastructure, then validate the `docs/` knowledge bundle, topic selectors, and generated outputs. Rendering never rewrites agent guides or topics.
 

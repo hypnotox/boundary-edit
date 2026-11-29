@@ -33,11 +33,11 @@
     "opencode-plugin"
   ],
   "scripts": {
-    "build": "node scripts/build.ts",
-    "build:check": "node scripts/build.ts --check",
+    "bundle": "node scripts/bundle.ts",
+    "bundle:check": "node scripts/bundle.ts --check",
     "test": "vitest run",
     "typecheck": "tsc --noEmit",
-    "check": "npm run typecheck && npm run build:check && npm test && claude plugin validate . && agy plugin validate ."
+    "check": "npm run typecheck && npm run bundle:check && npm test && claude plugin validate . && agy plugin validate ."
   },
   "devDependencies": {
     "@types/node": "*",
