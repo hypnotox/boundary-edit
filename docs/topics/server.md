@@ -19,6 +19,8 @@ Dependencies point inward toward a pure core. `replace-range.ts` resolves anchor
 
 The seam between protocol and tools is the per-call context: the request's `_meta` and a function that asks the client for its roots. Keep editing policy out of `mcp.ts` and transport state out of `tools.ts`.
 
+What a model is told about the tools lives in `tools.ts` as well: the tool descriptions, the schema descriptions, and the server's `instructions`. MCP has no other channel for usage guidance.
+
 Each input rule is stated once, in the JSON Schema objects in `tools.ts`. The client receives those objects, and `schema.ts` validates arguments against the same objects, so a new rule needs a schema keyword that `schema.ts` supports rather than a second check in code.
 
 ## Per-call resolution
