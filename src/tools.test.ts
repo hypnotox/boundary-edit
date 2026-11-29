@@ -89,6 +89,18 @@ describe("boundary tools against real files", () => {
     expect(await content()).toBe(original);
   });
 
+  it("behaves as the descriptions' whole-line example says", async () => {
+    await fs.writeFile(path, "alpha\nBEGIN\none\ntwo\nEND\nomega\n");
+    const lines = { start: after("BEGIN\n"), end: before("END") };
+    expect((await read({ ranges: [lines] })).text).toContain("[3:1, 5:1) | 2 lines, 8 bytes | complete\none\ntwo\n");
+    expect((await edit({ edits: [{ ...lines, replacement: "replaced\n" }] })).isError).toBe(false);
+    expect(await content()).toBe("alpha\nBEGIN\nreplaced\nEND\nomega\n");
+
+    await edit({ edits: [{ start: after("BEGIN"), end: before("END"), replacement: "joined" }] });
+    expect(await content()).toBe("alpha\nBEGINjoinedEND\nomega\n");
+    for (const tool of tools) expect(tool.description).toContain('{"text": "BEGIN\\n", "side": "after"}');
+  });
+
   it("skips writing a byte-identical result", async () => {
     const writes = vi.spyOn(fs, "writeFile");
     const result = await edit({ edits: [{ ...selectors, replacement: "START\nold\nEND" }] });

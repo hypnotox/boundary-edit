@@ -1004,12 +1004,12 @@ var endpointSchema = {
     text: {
       type: "string",
       minLength: 1,
-      description: "Globally unique literal content, inline or multiline, including exact whitespace and line endings."
+      description: "Globally unique literal content, inline or multiline, including exact whitespace and line endings. To put a boundary at the start of the line after this text, include the line break in the text."
     },
     side: {
       type: "string",
       enum: ["before", "after"],
-      description: "Position immediately before or after the entire matched text; no line snapping."
+      description: `Character position immediately before or after the entire matched text, never snapped to a line boundary: after "BEGIN" is before that line's own line break.`
     }
   },
   required: ["text", "side"],
@@ -1054,7 +1054,7 @@ var editSchema = {
           ...selectorProperties,
           replacement: {
             type: "string",
-            description: "Exact replacement; empty deletes. No spaces or line terminators are inferred or preserved inside the selected span."
+            description: "Exact replacement; empty deletes. No spaces or line terminators are inferred or preserved inside the selected span, so a replacement for whole lines ends with its own line break."
           }
         },
         required: ["start", "end", "replacement"],
@@ -1065,7 +1065,7 @@ var editSchema = {
   required: ["path", "edits"],
   additionalProperties: false
 };
-var matching = "Both endpoints use globally unique literal text and a before/after side. Positions are exact, without line snapping; the selected span is half-open. Matching is case-sensitive, including whitespace and line endings.";
+var matching = `Both endpoints use globally unique literal text and a before/after side. A side is an exact character position, never snapped to a line boundary: after "BEGIN" is before that line's line break, so the span would start with it. To select the whole lines between marker lines BEGIN and END, use start {"text": "BEGIN\\n", "side": "after"} and end {"text": "END", "side": "before"}. The selected span is half-open. Matching is case-sensitive, including whitespace and line endings (\\r\\n in CRLF files).`;
 var instructions = "Prefer boundary_edit for replacing or deleting substantial regions when expressing their boundaries is simpler than reproducing their old contents; use ordinary editing for small, exact substitutions. Use one edits array per file: all endpoints resolve against the original content. Supply exactly the replacement wanted, including any whitespace or terminators inside the selected span; context anchors outside that span remain untouched. Use boundary_read when known start/end content identifies the region to inspect, or to validate uncertain boundaries before a substantial boundary_edit; reading first is optional.";
 function diagnosticError(text, error) {
   return error instanceof BoundaryError ? new Error(boundaryDiagnostic(text, error), { cause: error }) : error;
@@ -1171,7 +1171,7 @@ var tools = [
     {
       name: "boundary_edit",
       title: "Boundary edit",
-      description: `Replace or delete multiple exact content-anchored regions in one existing UTF-8 file. ${matching} Resolve all edits against the same original content and validate the whole batch before writing. Overlapping regions and duplicate insertion points are rejected; shared context anchors are allowed. Replacement is literal: no inferred whitespace or retained terminators. No preflight or snapshot protection; current interior is overwritten. Validation failures leave the file unchanged, not a rollback promise after I/O failure. Prefer this over ordinary editing when expressing a substantial region's boundaries is simpler than reproducing its old contents. Feedback, including the diff preview, is bounded to 200 lines / 8 KiB.`,
+      description: `Replace or delete multiple exact content-anchored regions in one existing UTF-8 file. ${matching} Resolve all edits against the same original content and validate the whole batch before writing. Overlapping regions and duplicate insertion points are rejected; shared context anchors are allowed. Replacement is literal: no inferred whitespace or retained terminators, so a replacement for whole lines ends with its own line break, such as "replaced\\n". No preflight or snapshot protection; current interior is overwritten. Validation failures leave the file unchanged, not a rollback promise after I/O failure. Prefer this over ordinary editing when expressing a substantial region's boundaries is simpler than reproducing its old contents. Feedback, including the diff preview, is bounded to 200 lines / 8 KiB.`,
       inputSchema: editSchema,
       annotations: {
         readOnlyHint: false,

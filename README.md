@@ -29,6 +29,14 @@ Both tools take one existing UTF-8 file and an array of ranges. Each end of a ra
 
 For `The result is acceptable, provided retries are enabled.`, this replaces only `acceptable`. The region is the half-open interval from start to end, and it is replaced with exactly `replacement`. An empty replacement deletes it. **No spaces or line terminators are inferred, appended, or kept inside the selected span.** Everything outside it stays byte-for-byte unchanged. To replace a function without taking the next one, use the next function's signature with `side: "before"` as the end.
 
+A side is a character position, never snapped to a line boundary. To replace the whole lines between two marker lines, include the start marker's line break in its text, and end the replacement with a line break:
+
+```json
+{ "start": { "text": "BEGIN\n", "side": "after" }, "end": { "text": "END", "side": "before" }, "replacement": "replaced\n" }
+```
+
+With `"BEGIN"` instead of `"BEGIN\n"`, the span would start with BEGIN's own line break, and the replacement would join the marker lines.
+
 Every entry resolves against the **same original file**, not the result of earlier entries, and the whole batch is validated before anything is written. Missing or ambiguous anchors, reversed positions, unpaired surrogates, or overlapping regions leave the file unchanged. Shared or overlapping context anchors are fine when the regions themselves are disjoint. Adjacent regions are allowed. Equal start and end positions select an empty region, which inserts; two insertions at the same position, or an insertion strictly inside another replacement, are rejected.
 
 The result gives an overall summary, a `replaced`, `deleted`, or `unchanged` outcome and the original span for each entry, selected and replacement sizes in lines and UTF-8 bytes, and a line-numbered diff. A byte-identical result is not written. Feedback is capped at 200 lines / 8 KiB.

@@ -68,13 +68,13 @@ const endpointSchema: JsonSchema = {
       type: "string",
       minLength: 1,
       description:
-        "Globally unique literal content, inline or multiline, including exact whitespace and line endings.",
+        "Globally unique literal content, inline or multiline, including exact whitespace and line endings. To put a boundary at the start of the line after this text, include the line break in the text.",
     },
     side: {
       type: "string",
       enum: ["before", "after"],
       description:
-        "Position immediately before or after the entire matched text; no line snapping.",
+        "Character position immediately before or after the entire matched text, never snapped to a line boundary: after \"BEGIN\" is before that line's own line break.",
     },
   },
   required: ["text", "side"],
@@ -121,7 +121,7 @@ const editSchema: JsonSchema = {
           replacement: {
             type: "string",
             description:
-              "Exact replacement; empty deletes. No spaces or line terminators are inferred or preserved inside the selected span.",
+              "Exact replacement; empty deletes. No spaces or line terminators are inferred or preserved inside the selected span, so a replacement for whole lines ends with its own line break.",
           },
         },
         required: ["start", "end", "replacement"],
@@ -134,7 +134,7 @@ const editSchema: JsonSchema = {
 };
 
 const matching =
-  "Both endpoints use globally unique literal text and a before/after side. Positions are exact, without line snapping; the selected span is half-open. Matching is case-sensitive, including whitespace and line endings.";
+  'Both endpoints use globally unique literal text and a before/after side. A side is an exact character position, never snapped to a line boundary: after "BEGIN" is before that line\'s line break, so the span would start with it. To select the whole lines between marker lines BEGIN and END, use start {"text": "BEGIN\\n", "side": "after"} and end {"text": "END", "side": "before"}. The selected span is half-open. Matching is case-sensitive, including whitespace and line endings (\\r\\n in CRLF files).';
 
 /** Guidance a client may show the model alongside the tool list. */
 export const instructions =
@@ -269,7 +269,7 @@ export const tools: Tool[] = [
     {
       name: "boundary_edit",
       title: "Boundary edit",
-      description: `Replace or delete multiple exact content-anchored regions in one existing UTF-8 file. ${matching} Resolve all edits against the same original content and validate the whole batch before writing. Overlapping regions and duplicate insertion points are rejected; shared context anchors are allowed. Replacement is literal: no inferred whitespace or retained terminators. No preflight or snapshot protection; current interior is overwritten. Validation failures leave the file unchanged, not a rollback promise after I/O failure. Prefer this over ordinary editing when expressing a substantial region's boundaries is simpler than reproducing its old contents. Feedback, including the diff preview, is bounded to 200 lines / 8 KiB.`,
+      description: `Replace or delete multiple exact content-anchored regions in one existing UTF-8 file. ${matching} Resolve all edits against the same original content and validate the whole batch before writing. Overlapping regions and duplicate insertion points are rejected; shared context anchors are allowed. Replacement is literal: no inferred whitespace or retained terminators, so a replacement for whole lines ends with its own line break, such as "replaced\\n". No preflight or snapshot protection; current interior is overwritten. Validation failures leave the file unchanged, not a rollback promise after I/O failure. Prefer this over ordinary editing when expressing a substantial region's boundaries is simpler than reproducing its old contents. Feedback, including the diff preview, is bounded to 200 lines / 8 KiB.`,
       inputSchema: editSchema,
       annotations: {
         readOnlyHint: false,
