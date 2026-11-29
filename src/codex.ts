@@ -1,0 +1,81 @@
+import { tmpdir } from "node:os";
+import { parse, sep } from "node:path";
+import { fileURLToPath } from "node:url";
+import { canonicalPath } from "./files.js";
+
+/** Experimental capabilities that make Codex attach its sandbox state to tool calls. */
+export const codexCapabilities = { "codex/sandbox-state": {}, "codex/sandbox-state-meta": {} };
+
+interface PermissionEntry {
+  path?: { type?: string; path?: string; value?: { kind?: string } };
+  access?: string;
+}
+
+function record(value: unknown): Record<string, unknown> | undefined {
+  return value && typeof value === "object" && !Array.isArray(value)
+    ? (value as Record<string, unknown>)
+    : undefined;
+}
+
+function sandboxState(meta: unknown) {
+  const fields = record(meta);
+  return record(fields?.["codex/sandbox-state-meta"]) ?? record(fields?.["codex/sandbox-state"]);
+}
+
+/** The working directory Codex reports for this call. */
+export function codexSandboxCwd(meta: unknown) {
+  const cwd = sandboxState(meta)?.sandboxCwd;
+  if (typeof cwd !== "string" || !cwd) return undefined;
+  if (!cwd.startsWith("file:")) return cwd;
+  try {
+    return fileURLToPath(cwd);
+  } catch {
+    return undefined;
+  }
+}
+
+function entryPath(entry: PermissionEntry, target: string) {
+  if (entry.path?.type === "path") return entry.path.path;
+  if (entry.path?.type !== "special") return undefined;
+  const kind = entry.path.value?.kind;
+  if (kind === "root") return parse(target).root;
+  if (kind === "slash_tmp") return "/tmp";
+  if (kind === "tmpdir") return tmpdir();
+  // Unknown locations cannot be compared, so they neither grant nor deny.
+  return undefined;
+}
+
+function covers(directory: string, target: string) {
+  return target === directory || target.startsWith(directory.endsWith(sep) ? directory : directory + sep);
+}
+
+/**
+ * Why Codex's permission profile forbids writing `path`, or undefined when the
+ * write may proceed. Only a `restricted` file-system policy limits writes; the
+ * most specific entry covering the target decides. This honors the operator's
+ * chosen mode. It is not a security boundary: the server is not sandboxed.
+ */
+export async function codexWriteDenial(meta: unknown, path: string) {
+  const fileSystem = record(record(sandboxState(meta)?.permissionProfile)?.file_system);
+  if (fileSystem?.type !== "restricted") return undefined;
+  const entries = Array.isArray(fileSystem.entries) ? (fileSystem.entries as PermissionEntry[]) : [];
+  const target = await canonicalPath(path);
+  let decisive: { directory: string; access: string } | undefined;
+  for (const entry of entries) {
+    const raw = record(entry) ? entryPath(entry, target) : undefined;
+    if (!raw) continue;
+    const directory = await canonicalPath(raw);
+    if (!covers(directory, target)) continue;
+    const access = typeof entry.access === "string" ? entry.access : "none";
+    // Longer paths are more specific. On a tie, the entry without write access wins.
+    if (
+      !decisive ||
+      directory.length > decisive.directory.length ||
+      (directory.length === decisive.directory.length && access !== "write")
+    ) {
+      decisive = { directory, access };
+    }
+  }
+  if (decisive?.access === "write") return undefined;
+  return `Codex's permission profile for this session does not allow writing here${decisive ? ` (${decisive.access} access under ${JSON.stringify(decisive.directory)})` : ""}. Change the session's sandbox mode to edit this file.`;
+}
