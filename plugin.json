@@ -1,0 +1,12 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "boundary-edit",
+  "description": "Content-anchored boundary_edit and boundary_read file tools, served by one bundled MCP server.",
+  "author": {
+    "name": "Josua Müller",
+    "email": "hypnotox@pm.me"
+  },
+  "homepage": "https://github.com/hypnotox/boundary-edit",
+  "repository": "https://github.com/hypnotox/boundary-edit",
+  "license": "AGPL-3.0-only"
+}

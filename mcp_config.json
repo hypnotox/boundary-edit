@@ -1,0 +1,10 @@
+{
+  "mcpServers": {
+    "boundary-edit": {
+      "command": "node",
+      "args": [
+        "${PLUGIN_ROOT}/server/boundary-edit.mjs"
+      ]
+    }
+  }
+}

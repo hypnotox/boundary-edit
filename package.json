@@ -9,8 +9,20 @@
     "url": "git+https://github.com/hypnotox/boundary-edit.git"
   },
   "type": "module",
+  "exports": {
+    "./server": "./opencode/server.js"
+  },
   "files": [
-    "LICENSE"
+    ".agents/plugins",
+    ".claude-plugin",
+    "plugin.json",
+    "mcp.json",
+    "mcp_config.json",
+    "opencode/server.js",
+    "server/boundary-edit.mjs",
+    "LICENSE",
+    "NOTICE",
+    "README.md"
   ],
   "keywords": [
     "mcp-server",
@@ -25,7 +37,7 @@
     "build:check": "node scripts/build.ts --check",
     "test": "vitest run",
     "typecheck": "tsc --noEmit",
-    "check": "npm run typecheck && npm run build:check && npm test"
+    "check": "npm run typecheck && npm run build:check && npm test && claude plugin validate . && agy plugin validate ."
   },
   "devDependencies": {
     "@types/node": "*",

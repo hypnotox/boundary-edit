@@ -1,0 +1,19 @@
+{
+  "name": "boundary-edit",
+  "description": "Content-anchored boundary_edit and boundary_read file tools, served by one bundled MCP server.",
+  "author": {
+    "name": "Josua Müller",
+    "email": "hypnotox@pm.me"
+  },
+  "homepage": "https://github.com/hypnotox/boundary-edit",
+  "repository": "https://github.com/hypnotox/boundary-edit",
+  "license": "AGPL-3.0-only",
+  "mcpServers": {
+    "boundary-edit": {
+      "command": "node",
+      "args": [
+        "${CLAUDE_PLUGIN_ROOT}/server/boundary-edit.mjs"
+      ]
+    }
+  }
+}
