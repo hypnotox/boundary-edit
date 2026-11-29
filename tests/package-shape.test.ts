@@ -99,6 +99,10 @@ describe("plugin manifests", () => {
     });
   });
 
+  it("versions the Agent Plugins manifest with the package", async () => {
+    expect((await json("plugin.json")).version).toBe((await json("package.json")).version);
+  });
+
   it("keeps the Claude manifests versionless so installs track Git commits", async () => {
     const plugin = await json(".claude-plugin/plugin.json");
     const marketplace = await json(".claude-plugin/marketplace.json");
