@@ -65,7 +65,7 @@ Antigravity and OpenCode send a `server/discover` request before `initialize` an
 
 Check loading only by routes that cannot reach other sessions:
 
-- Claude Code and omp: `--plugin-dir <checkout>`.
+- Claude Code and omp: `--plugin-dir <checkout>`. Each can leave an empty per-plugin data directory under `~/.claude/plugins/data/` or `~/.omp/plugins/data/`; remove it afterwards.
 - Codex: a per-run definition, `codex exec -c 'mcp_servers.boundary-edit.command="node"' -c 'mcp_servers.boundary-edit.args=["<bundle>"]'`. This exercises the server but not `mcp.json`.
 - OpenCode: a project-local `.opencode/plugins/` file that re-exports `opencode/server.js`, run with `opencode run --standalone`. This exercises the module but not the package install.
 - Antigravity: a throwaway home directory, `HOME=<dir> agy plugin install <checkout>` and then `HOME=<dir> agy -p …`. This is the real install route, isolated.
@@ -73,18 +73,18 @@ Check loading only by routes that cannot reach other sessions:
 
 `opencode plugin add` writes the global configuration, and a running OpenCode service then loads the plugin into every open project. `codex plugin add` and a plain `agy plugin install` write live configuration too.
 
+The server writes no log. To see how a harness launched it, load a copy of the plugin whose `server/boundary-edit.mjs` is a small shim that records the launch and incoming requests and then imports the real bundle. Keep the copy and its logs outside the repository.
+
 ## Versions and updates
 
 The release version is `version` in `package.json` and the root `plugin.json`, kept equal by `tests/package-shape.test.ts`; the Claude manifests stay versionless. Each harness uses it differently (read from the sources of Codex 0.172.0 and omp 19.3.0, and from Antigravity 1.5.20's strings and docs):
 
-- Claude Code: with no version in `.claude-plugin/`, installs track Git commits.
+- Claude Code: with no version in `.claude-plugin/`, installs are expected to track Git commits. This follows the `agentic-skills` README and was not checked here.
 - Codex: the version only names the cache directory (`1.0.0` when absent). A marketplace upgrade reinstalls whenever the Git revision changed, version or not.
-- omp: the version comes from `.claude-plugin/plugin.json`, then the root `plugin.json`, then the catalog entry, then `package.json`. Bulk and automatic upgrades install only a different version, so users get new commits only after a version bump; a fixed non-semver value such as `main` never upgrades.
+- omp: the version comes from `.claude-plugin/plugin.json`, then the root `plugin.json`, then the catalog entry, then `package.json`. Bulk and automatic upgrades install only a newer version, so users get new commits only after a version bump; a fixed non-semver value such as `main` never upgrades.
 - Antigravity: `agy plugin install` takes a directory or a plugin from Google's curated catalogs, not a Git marketplace. Those catalogs require a version; the docs ask for an increment on every release.
 
 Bump both files together for each release and tag the commit `v<version>`.
-
-The server writes no log. To see how a harness launched it, load a copy of the plugin whose `server/boundary-edit.mjs` is a small shim that records the launch and incoming requests and then imports the real bundle. Keep the copy and its logs outside the repository.
 
 ## What has been observed with this plugin
 
