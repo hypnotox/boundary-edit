@@ -147,7 +147,7 @@ An MCP server you have configured yourself under the name `boundary-edit` takes 
 
 ## Verification status
 
-What has been observed with this plugin, per harness: in Claude Code and Codex, a model called both tools. In omp and OpenCode, the server started and listed both tools; a model-driven call has not been observed there. In Antigravity, the manifests pass `agy plugin validate`; loading was observed only with an earlier throwaway plugin of the same shape.
+What has been observed with this plugin, per harness: in Claude Code and Codex, a model called both tools. In omp, OpenCode, and Antigravity, the harness started the server and listed both tools; a model-driven call has not been observed there. Details and the routes used are in [docs/topics/harness-loading.md](docs/topics/harness-loading.md).
 
 ## Development
 

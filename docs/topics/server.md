@@ -1,0 +1,46 @@
+---
+type: Project Topic
+title: Server and tools
+description: How the MCP server and the two tools are structured, how a path and a write are resolved per call, and how the committed bundle is produced; read before changing anything under src/, the build script, or the bundle.
+paths:
+  - "src/**"
+  - "scripts/**"
+  - "server/**"
+  - "tests/server.test.ts"
+---
+
+# Server and tools
+
+The plugin's behavior lives in TypeScript under `src/` and reaches every harness as one committed bundle, `server/boundary-edit.mjs`. [The decision record](../decisions/single-bundled-mcp-server.md) explains why. User-facing behavior is owned by [README.md](../../README.md); this topic covers what a change to the code has to respect.
+
+## Structure
+
+Dependencies point inward toward a pure core. `replace-range.ts` resolves anchors and applies a batch to text, and `feedback.ts` produces the bounded text a model sees; both came unchanged in behavior from the Pi extension and know nothing about files, harnesses, or MCP. `tools.ts` owns the two tool definitions and their execution on real files, using `files.ts` (paths, strict UTF-8 reading, the per-file queue), `workspace.ts` (the base directory for a relative path), `codex.ts` (Codex's call metadata), `schema.ts` (input validation), and `diff.ts`. `mcp.ts` is the protocol and knows nothing about boundary editing. `main.ts` connects the two.
+
+The seam between protocol and tools is the per-call context: the request's `_meta` and a function that asks the client for its roots. Keep editing policy out of `mcp.ts` and transport state out of `tools.ts`.
+
+Each input rule is stated once, in the JSON Schema objects in `tools.ts`. The client receives those objects, and `schema.ts` validates arguments against the same objects, so a new rule needs a schema keyword that `schema.ts` supports rather than a second check in code.
+
+## Per-call resolution
+
+A relative path resolves against Codex's `sandboxCwd` for that call when present, otherwise against the single root the client reports. Several roots or none is an error asking for an absolute path. The server's own working directory is never consulted, because three harnesses start the server in the plugin directory. When the input was relative, results show the resolved absolute path, since the workspace root does not follow an agent into a subdirectory or another worktree.
+
+Roots are requested from the client the first time a call needs them, reused until the client sends `notifications/roots/list_changed`, and treated as absent when the client does not answer within three seconds.
+
+Under Codex, `boundary_edit` checks the session's permission profile before reading the file. Only a `restricted` file-system policy limits writes. The most specific entry covering the target decides; target and entry paths are compared after resolving symlinks; a tie goes to the entry without write access; entries of an unknown kind are ignored. This follows the operator's chosen mode and is not a security boundary, since Codex does not sandbox the server. A profile shape the check does not recognize disables it silently rather than blocking edits. The shape Codex sends for unrestricted access has not been observed.
+
+The server declares both `codex/sandbox-state` and `codex/sandbox-state-meta` as experimental capabilities and reads either key. Which declaration produces which key has not been separated; do not remove one without checking against Codex.
+
+## Protocol
+
+`mcp.ts` supports the protocol versions it lists and offers the newest to a client that asks for anything else. Every request it does not implement gets a JSON-RPC "method not found" error; clients that probe newer methods depend on that to fall back. Notifications other than the roots change are ignored, including cancellation: a started call runs to completion.
+
+Failures of a tool are results with `isError: true`. Only an unknown tool name is a protocol error.
+
+## Bundle
+
+`npm run build` writes the bundle with esbuild; `npm run build:check`, part of `npm run check`, rebuilds in memory and fails on any difference. Commit the bundle with the source change that altered it. `diff` and `esbuild` are pinned to exact versions because a different version changes the committed bytes; bump them deliberately and rebuild. The bundle targets Node 20, which the README states as the requirement.
+
+`tests/server.test.ts` runs the committed bundle as a child process, so it tests what harnesses run and fails on a stale bundle only through the separate freshness check. Unit tests beside the sources cover the core and the tool layer directly.
+
+Third-party code in the bundle is listed with its license in `NOTICE`; update it when a bundled dependency is added.

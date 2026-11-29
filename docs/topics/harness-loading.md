@@ -5,7 +5,6 @@ description: How each of the five harnesses discovers the plugin, starts the bun
 paths:
   - "plugin.json"
   - "mcp.json"
-  - ".mcp.json"
   - "mcp_config.json"
   - ".claude-plugin/**"
   - ".agents/plugins/**"
@@ -16,19 +15,21 @@ paths:
 
 # Harness loading
 
-The plugin reaches five harnesses through one stdio MCP server, but each harness finds and starts that server differently. This topic records what was observed on 2026-11-29 with a throwaway plugin, so that manifest changes are made against facts rather than assumptions. Versions: Claude Code 2.1.332, Codex 0.169.0, Antigravity (`agy`) 1.5.19, omp 18.11.1, OpenCode 2.4.2, Node 24.20.0.
+The plugin reaches five harnesses through one stdio MCP server, but each harness finds and starts that server differently. This topic records what was observed on 2026-11-29, first with a throwaway plugin and then with this one, so that manifest changes are made against facts rather than assumptions. Versions: Claude Code 2.1.332, Codex 0.169.0, Antigravity (`agy`) 1.5.19, omp 18.11.1, OpenCode 2.4.2, Node 24.20.0.
 
 ## What each harness reads
 
 | Harness | Server declaration | Root variable expanded in `args` | Server working directory | Workspace reaches the server through |
 |---|---|---|---|---|
-| Claude Code | `.mcp.json` | `${CLAUDE_PLUGIN_ROOT}` only | workspace | MCP roots |
+| Claude Code | `mcpServers` in `.claude-plugin/plugin.json`, or `.mcp.json` | `${CLAUDE_PLUGIN_ROOT}` only | workspace | MCP roots |
 | Codex | `mcp.json` | `${PLUGIN_ROOT}` | plugin directory | tool-call metadata only |
 | Antigravity | `mcp.json`, or `mcp_config.json` | `${PLUGIN_ROOT}` | plugin directory | MCP roots |
 | omp | `mcp.json` | `${PLUGIN_ROOT}` | plugin directory | MCP roots |
 | OpenCode | a plugin module, no manifest | not applicable | workspace | MCP roots |
 
-All three declaration files are therefore needed, and they must describe the same server. A variable a harness does not know is passed through as literal text, so a declaration written for one harness fails in another instead of degrading.
+All three declarations are therefore needed, and they must describe the same server; `tests/package-shape.test.ts` holds them together. A variable a harness does not know is passed through as literal text, so a declaration written for one harness fails in another instead of degrading.
+
+Claude Code's declaration is inline in its plugin manifest rather than in a root `.mcp.json`, because Claude Code would also read that file as this repository's own project configuration, with the plugin variable unexpanded. omp ignores the inline declaration when the root `plugin.json` is an Agent Plugins manifest: it starts exactly one server, from `mcp.json`.
 
 `mcp.json` is the [Agent Plugins 1.0.0](https://agent-plugins.org/specification) file. A harness reads it only when the root `plugin.json` declares that specification's `$schema`. The specification requires `type: "stdio"`, a `command` that is a bare executable name or a `./` path, and no unknown keys; it expands `${PLUGIN_ROOT}` in `args`, `env` values, and `cwd`, never in `command`.
 
@@ -53,7 +54,7 @@ Do not derive the workspace from the server's working directory: in Codex, Antig
 ## Codex specifics
 
 - Plugin server names are not namespaced by plugin, so two plugins declaring the same server name collide. Claude Code and Antigravity do namespace them.
-- A tool annotated `readOnlyHint: true` runs without approval. Any other tool needs approval, which `codex exec` cannot give, so it fails there with "MCP tool call requires approval, but approval policy is never". No user-side override for plugin-provided servers was found.
+- A tool annotated `readOnlyHint: true` runs without approval. Any other tool needs approval, which `codex exec` cannot give, so it fails there with "MCP tool call requires approval, but approval policy is never". A server the user defines under `mcp_servers` can set `default_tools_approval_mode = "approve"`; no such override was found for a plugin-provided server.
 - Codex does not sandbox the server. The permission profile is passed for the server to honor. Observed shapes: `file_system.type` is `restricted` with an `entries` list whose items pair a path (`{type: "path", path}` or `{type: "special", value: {kind}}` with kinds `root`, `slash_tmp`, `tmpdir`) with `access` `read` or `write`. Read-only mode has a single `root`/`read` entry. Workspace-write mode adds `write` for the workspace and temporary directories and narrower `read` entries for `.git`, `.agents`, `.codex`, and `.aws` inside it. The full-access shape was not observed.
 
 ## Protocol behavior
@@ -62,6 +63,26 @@ Antigravity and OpenCode send a `server/discover` request before `initialize` an
 
 ## Verifying changes
 
-Check loading with configuration that cannot reach other sessions: `claude --plugin-dir` and `omp --plugin-dir`, a per-run `codex exec -c 'mcp_servers.<name>.command=…'` definition, a project-local `.opencode/plugins/` file with `opencode --standalone`, and `agy plugin validate`. `opencode plugin add` writes the global configuration, and a running OpenCode service then loads the plugin into every open project.
+Check loading only by routes that cannot reach other sessions:
 
-What the spike did not establish: a model-driven tool call in omp, Antigravity, or OpenCode (account limits blocked the model request after the server had connected and listed its tools), and whether `node` is on `PATH` when a harness is started from a desktop launcher rather than a shell.
+- Claude Code and omp: `--plugin-dir <checkout>`.
+- Codex: a per-run definition, `codex exec -c 'mcp_servers.boundary-edit.command="node"' -c 'mcp_servers.boundary-edit.args=["<bundle>"]'`. This exercises the server but not `mcp.json`.
+- OpenCode: a project-local `.opencode/plugins/` file that re-exports `opencode/server.js`, run with `opencode run --standalone`. This exercises the module but not the package install.
+- Antigravity: a throwaway home directory, `HOME=<dir> agy plugin install <checkout>` and then `HOME=<dir> agy -p …`. This is the real install route, isolated.
+- `claude plugin validate .` and `agy plugin validate .` check the manifests without starting anything.
+
+`opencode plugin add` writes the global configuration, and a running OpenCode service then loads the plugin into every open project. `codex plugin add` and a plain `agy plugin install` write live configuration too.
+
+The server writes no log. To see how a harness launched it, load a copy of the plugin whose `server/boundary-edit.mjs` is a small shim that records the launch and incoming requests and then imports the real bundle. Keep the copy and its logs outside the repository.
+
+## What has been observed with this plugin
+
+| Harness | Route | Observed |
+|---|---|---|
+| Claude Code | `--plugin-dir` | One server connected; a model called `boundary_read` and `boundary_edit` with a relative path. No AWF skill from this repository surfaced through the plugin. |
+| Codex | per-run definition | A model called `boundary_read` with a relative path. `boundary_edit` was refused by Codex for lack of approval; with the server pre-approved it succeeded in workspace-write mode and was refused by the server's own check in read-only mode. |
+| omp | `--plugin-dir` | One server started in the plugin directory and listed both tools. |
+| OpenCode | project-local file, private server | The module registered the server; it started in the workspace and listed both tools after the `server/discover` fallback. |
+| Antigravity | throwaway home | Installed, started in the plugin directory, and listed both tools after the `server/discover` fallback. |
+
+Not yet observed: a model-driven call in omp, OpenCode, or Antigravity, because account limits rejected the model request after the server had connected; the plugin-install route in Codex and OpenCode with this plugin, which writes live configuration and waits for the operator, although `tests/package-shape.test.ts` runs the packed files from `node_modules`; how OpenCode presents the tools to a model with Code Mode on or off; whether any harness shows the server's `instructions` to the model; and whether `node` is on `PATH` when a harness is started from a desktop launcher rather than a shell.
