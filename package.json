@@ -21,13 +21,16 @@
     "opencode-plugin"
   ],
   "scripts": {
+    "build": "node scripts/build.ts",
+    "build:check": "node scripts/build.ts --check",
     "test": "vitest run",
     "typecheck": "tsc --noEmit",
-    "check": "npm run typecheck && npm test"
+    "check": "npm run typecheck && npm run build:check && npm test"
   },
   "devDependencies": {
     "@types/node": "*",
     "diff": "9.0.0",
+    "esbuild": "0.28.2",
     "typescript": "*",
     "vitest": "*"
   },
