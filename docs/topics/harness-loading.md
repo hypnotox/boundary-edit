@@ -15,7 +15,7 @@ paths:
 
 # Harness loading
 
-The plugin reaches five harnesses through one stdio MCP server, but each harness finds and starts that server differently. This topic records what was observed on 2026-11-29, first with a throwaway plugin and then with this one, so that manifest changes are made against facts rather than assumptions. Versions: Claude Code 2.1.332, Codex 0.169.0, Antigravity (`agy`) 1.5.19, omp 18.11.1, OpenCode 2.4.2, Node 24.20.0.
+The plugin reaches five harnesses through one stdio MCP server, but each harness finds and starts that server differently. This topic records what was observed on 2026-11-29, first with a throwaway plugin and then with this one, so that manifest changes are made against facts rather than assumptions. Versions: Claude Code 2.1.332, Codex 0.169.0, Antigravity (`agy`) 1.5.19, omp 18.11.1, OpenCode 2.4.2, Node 24.20.0. The table rows dated 2026-11-30 used Claude Code 2.1.332, Codex 0.172.0, Antigravity 1.5.20, omp 19.3.0, OpenCode 2.4.3, Node 26.13.1.
 
 ## What each harness reads
 
@@ -54,7 +54,7 @@ Do not derive the workspace from the server's working directory: in Codex, Antig
 ## Codex specifics
 
 - Plugin server names are not namespaced by plugin, so two plugins declaring the same server name collide. Claude Code and Antigravity do namespace them.
-- A tool annotated `readOnlyHint: true` runs without approval. Any other tool needs approval, which `codex exec` cannot give, so it fails there with "MCP tool call requires approval, but approval policy is never". A server the user defines under `mcp_servers` can set `default_tools_approval_mode = "approve"`; no such override was found for a plugin-provided server.
+- A tool annotated `readOnlyHint: true` runs without approval. Any other tool needs approval, which `codex exec` cannot give, so it fails there with "MCP tool call requires approval, but approval policy is never". A server the user defines under `mcp_servers` can set `default_tools_approval_mode = "approve"`. For a plugin-provided server, [Codex's MCP documentation](https://developers.openai.com/codex/mcp) describes the same key under `plugins."<plugin>@<marketplace>".mcp_servers.<server>`; that was not tested here.
 - Codex does not sandbox the server. The permission profile is passed for the server to honor. Observed shapes: `file_system.type` is `restricted` with an `entries` list whose items pair a path (`{type: "path", path}` or `{type: "special", value: {kind}}` with kinds `root`, `slash_tmp`, `tmpdir`) with `access` `read` or `write`. Read-only mode has a single `root`/`read` entry. Workspace-write mode adds `write` for the workspace and temporary directories and narrower `read` entries for `.git`, `.agents`, `.codex`, and `.aws` inside it. The full-access shape was not observed.
 
 ## Protocol behavior
@@ -79,7 +79,7 @@ The server writes no log. To see how a harness launched it, load a copy of the p
 
 The release version is `version` in `package.json` and the root `plugin.json`, kept equal by `tests/package-shape.test.ts`; the Claude manifests stay versionless. Each harness uses it differently (read from the sources of Codex 0.172.0 and omp 19.3.0, and from Antigravity 1.5.20's strings and docs):
 
-- Claude Code: with no version in `.claude-plugin/`, installs are expected to track Git commits. This follows the `agentic-skills` README and was not checked here.
+- Claude Code: with no version in `.claude-plugin/`, the install is recorded under its Git commit. Whether an update follows new commits, as the `agentic-skills` README says, was not checked here. Each configuration directory (`CLAUDE_CONFIG_DIR`) needs the marketplace in its own `known_marketplaces.json`, even when it shares the plugin registry with another; otherwise the plugin fails with "Marketplace boundary-edit not found".
 - Codex: the version only names the cache directory (`1.0.0` when absent). A marketplace upgrade reinstalls whenever the Git revision changed, version or not.
 - omp: the version comes from `.claude-plugin/plugin.json`, then the root `plugin.json`, then the catalog entry, then `package.json`. Bulk and automatic upgrades install only a newer version, so users get new commits only after a version bump; a fixed non-semver value such as `main` never upgrades.
 - Antigravity: `agy plugin install` takes a directory or a plugin from Google's curated catalogs, not a Git marketplace. Those catalogs require a version; the docs ask for an increment on every release.
@@ -97,5 +97,10 @@ Bump both files together for each release and tag the commit `v<version>`.
 | OpenCode | project-local file, private server | The module registered the server; it started in the workspace and listed both tools after the `server/discover` fallback. A model called both tools with a relative path. |
 | OpenCode | `opencode plugin add` from GitHub, live | Installed under `~/.cache/opencode/npm/`; the running service started one server per open project, each in that project's directory. |
 | Antigravity | throwaway home | Installed, started in the plugin directory, and listed both tools after the `server/discover` fallback. Headless `agy -p` denies MCP tools without an allow rule; with `mcp(boundary-edit_boundary-edit/*)` under `permissions.allow` in `~/.gemini/antigravity-cli/settings.json`, a model called both tools with a relative path. |
+| Claude Code | marketplace from GitHub, live, 2026-11-30 | A model called both tools with a relative path. Its first call guessed the arguments, failed validation, and the corrected call succeeded. No AWF skill surfaced. |
+| Codex | marketplace from GitHub, live, 2026-11-30 | A model called `boundary_read` with a relative path, after one first call with guessed arguments that failed validation. `boundary_edit` was not called. |
+| omp | marketplace from GitHub, live, 2026-11-30 | Registered in both `installed_plugins.json` and `node_modules`, but one server process was seen. A model called both tools with a relative path, through omp's `bash` tool as commands named like the tools. |
+| OpenCode | `opencode plugin add` from GitHub, live, 2026-11-30 | One of two running services started one server per open project at once; none was seen under the other. A model called both tools with a relative path and no auto-approval flag. |
+| Antigravity | `agy plugin install` of a clean clone, live, 2026-11-30 | Installed as one MCP server and loaded; a headless call was denied for lack of an allow rule. |
 
 Not yet observed: an approved interactive `boundary_edit` in Codex through the installed plugin; how OpenCode Code Mode presents the tools; whether any harness shows the server's `instructions` to the model; and whether `node` is on `PATH` when a harness is started from a desktop launcher rather than a shell.

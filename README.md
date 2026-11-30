@@ -157,7 +157,7 @@ An MCP server you have configured yourself under the name `boundary-edit` takes 
 
 ## Verification status
 
-Model-driven calls of both tools have been observed in all five harnesses; in Codex, `boundary_edit` only with the server pre-approved. The Codex and OpenCode install commands above have been run against this repository. [docs/topics/harness-loading.md](docs/topics/harness-loading.md) keeps the current per-harness record.
+Model-driven calls of both tools have been observed in all five harnesses; in Codex, `boundary_edit` only with the server pre-approved. The marketplace and plugin install commands above have been run against this repository; for Antigravity, `agy plugin install` of a clone. [docs/topics/harness-loading.md](docs/topics/harness-loading.md) keeps the current per-harness record.
 
 ## Development
 
