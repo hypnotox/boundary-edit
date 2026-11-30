@@ -1,7 +1,7 @@
 // Protects what harnesses and package managers read: the server declarations,
 // the OpenCode module, the manifests, and the packed file list.
 import { execFile, spawn } from "node:child_process";
-import { access, mkdir, mkdtemp, readFile, rm } from "node:fs/promises";
+import { access, mkdir, mkdtemp, readdir, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { promisify } from "node:util";
@@ -130,6 +130,19 @@ describe("plugin manifests", () => {
   });
 });
 
+/** Pack into a scratch directory. The JSON `npm pack` prints differs between npm versions. */
+async function withPacked<T>(use: (archive: string, scratch: string) => Promise<T>) {
+  const scratch = await mkdtemp(join(tmpdir(), "boundary-edit-pack-"));
+  try {
+    await exec("npm", ["pack", "--pack-destination", scratch], { cwd: root });
+    const [archive, ...others] = await readdir(scratch);
+    if (!archive || others.length) throw new Error("Expected one packed archive");
+    return await use(join(scratch, archive), scratch);
+  } finally {
+    await rm(scratch, { recursive: true, force: true });
+  }
+}
+
 describe("package", () => {
   it("needs nothing installed or built on the user's machine", async () => {
     const manifest = await json("package.json");
@@ -168,9 +181,13 @@ describe("package", () => {
   });
 
   it("packs every file a harness reads and no build tooling", async () => {
-    const { stdout } = await exec("npm", ["pack", "--dry-run", "--json"], { cwd: root });
-    const [{ files }] = JSON.parse(stdout) as [{ files: { path: string }[] }];
-    const paths = files.map(({ path }) => path);
+    const paths = await withPacked(async (archive) => {
+      const { stdout } = await exec("tar", ["-tzf", archive]);
+      return stdout
+        .trim()
+        .split("\n")
+        .map((path) => path.replace(/^package\//, ""));
+    });
     for (const path of [
       "plugin.json",
       "mcp.json",
@@ -197,15 +214,10 @@ describe("package", () => {
   // OpenCode installs the package under node_modules, where Node refuses to
   // strip TypeScript types, and reaches the server only through the export.
   it("runs from node_modules through the packed files alone", async () => {
-    const scratch = await mkdtemp(join(tmpdir(), "boundary-edit-pack-"));
-    try {
-      const { stdout } = await exec("npm", ["pack", "--json", "--pack-destination", scratch], {
-        cwd: root,
-      });
-      const [{ filename }] = JSON.parse(stdout) as [{ filename: string }];
+    await withPacked(async (archive, scratch) => {
       const installed = join(scratch, "node_modules", "boundary-edit");
       await mkdir(installed, { recursive: true });
-      await exec("tar", ["-xzf", join(scratch, filename), "-C", installed, "--strip-components=1"]);
+      await exec("tar", ["-xzf", archive, "-C", installed, "--strip-components=1"]);
       const probe = `
         const plugin = (await import("boundary-edit/server")).default;
         let entry;
@@ -228,8 +240,6 @@ describe("package", () => {
       const tools = JSON.parse(await reply).result.tools as { name: string }[];
       child.stdin.end();
       expect(tools.map((tool) => tool.name)).toEqual(["boundary_edit", "boundary_read"]);
-    } finally {
-      await rm(scratch, { recursive: true, force: true });
-    }
+    });
   });
 });
