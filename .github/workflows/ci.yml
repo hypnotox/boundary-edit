@@ -1,0 +1,39 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  gate:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Setup the oldest supported Node.js
+        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version: 20
+      - name: Remember the oldest supported Node.js
+        run: echo "BOUNDARY_EDIT_NODE=$(command -v node)" >> "$GITHUB_ENV"
+      - name: Setup current Node.js
+        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version: node
+      - name: Verify AWF topics and generated outputs
+        run: '"$(bash .awf/bootstrap.sh)" check'
+      - name: Install current dependencies
+        run: npm install
+      # The plugin validators in `npm run check` need harness CLIs.
+      # tests/server.test.ts runs the bundle on BOUNDARY_EDIT_NODE.
+      - name: Run gate
+        run: |
+          "$BOUNDARY_EDIT_NODE" --version
+          npm run check:ci
