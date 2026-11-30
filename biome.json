@@ -10,7 +10,8 @@
       "biome.json",
       "knip.json",
       "package.json",
-      "tsconfig.json"
+      "tsconfig.json",
+      "!!**/.awf"
     ]
   },
   "formatter": {
