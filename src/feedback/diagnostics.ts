@@ -1,6 +1,6 @@
 import { BoundaryError, location } from "../editing/ranges.js";
 import { boundedOutput, clip, displayPath } from "./limits.js";
-import { nearMiss } from "./near-miss.js";
+import { nearMissSearch } from "./near-miss.js";
 
 /** What went wrong in general, and how to correct the selector. */
 function advice(error: BoundaryError) {
@@ -73,7 +73,12 @@ function excerpts(text: string, offsets: number[]) {
   return output;
 }
 
-export function boundaryDiagnostic(text: string, error: BoundaryError) {
+/** Pass one near-miss search for all the failures of a call. */
+export function boundaryDiagnostic(
+  text: string,
+  error: BoundaryError,
+  nearMiss = nearMissSearch(text),
+) {
   const label = error.selector === "start" ? "Start" : "End";
   const lines = [`${label} selector ${clip(JSON.stringify(error.anchor), 512)}: ${error.kind}.`];
   if (error.startAt !== undefined) {
@@ -90,7 +95,7 @@ export function boundaryDiagnostic(text: string, error: BoundaryError) {
     );
     offsets.push(error.nextAt);
   }
-  const near = error.kind === "missing" ? nearMiss(text, error.anchor) : undefined;
+  const near = error.kind === "missing" ? nearMiss(error.anchor) : undefined;
   if (near) {
     lines.push(near.line);
     offsets.push(...near.offsets);
@@ -112,8 +117,12 @@ export function boundaryDiagnostic(text: string, error: BoundaryError) {
 }
 
 /** The model-facing reason for a failure, with file context when a selector caused it. */
-export function failureReason(text: string, error: unknown) {
-  if (error instanceof BoundaryError) return boundaryDiagnostic(text, error);
+export function failureReason(
+  text: string,
+  error: unknown,
+  nearMiss?: ReturnType<typeof nearMissSearch>,
+) {
+  if (error instanceof BoundaryError) return boundaryDiagnostic(text, error, nearMiss);
   return error instanceof Error ? error.message : String(error);
 }
 

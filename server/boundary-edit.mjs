@@ -618,13 +618,15 @@ function whitespaceDifference(anchor, actual) {
   if (visible.replaceAll("\r\n", "\n") === actual.replaceAll("\r\n", "\n")) {
     return `the file has ${actual.includes("\r\n") ? "CRLF" : "LF"} line endings there`;
   }
-  if (visible.includes("	") !== actual.includes("	")) return "tabs and spaces differ";
+  const blanks = (side) => side.replace(/[ \t]+/g, " ");
+  if (blanks(visible) === blanks(actual) && visible.includes("	") !== actual.includes("	")) {
+    return "tabs and spaces differ";
+  }
   return "the amount or kind of whitespace differs";
 }
-function whitespaceSlip(text, anchor) {
+function whitespaceSlip(text, anchor, file) {
   const wanted = anchor.replace(/\s+/g, "");
   if (!wanted) return void 0;
-  const file = withoutWhitespace(text);
   const at = file.text.indexOf(wanted);
   if (at === -1) return void 0;
   const from = file.original(at);
@@ -639,8 +641,7 @@ function whitespaceSlip(text, anchor) {
     `the anchor matches when whitespace is ignored; ${whitespaceDifference(anchor, text.slice(from, to))}. With the whitespace around it, the file has ${quote(lead + text.slice(from, to) + trail)}.`
   );
 }
-function caseSlip(text, anchor) {
-  const lower = text.toLowerCase();
+function caseSlip(text, anchor, lower) {
   const wanted = anchor.toLowerCase();
   if (lower.length !== text.length || wanted.length !== anchor.length) return void 0;
   const at = lower.indexOf(wanted);
@@ -652,6 +653,9 @@ function caseSlip(text, anchor) {
     lower.indexOf(wanted, at + 1) !== -1,
     `the anchor matches when case is ignored. The file has ${quote(text.slice(at, at + anchor.length))}.`
   );
+}
+function beginning(text) {
+  return [...text.slice(0, 48)].slice(0, 24).join("");
 }
 function divergence(text, anchor) {
   let length = 0;
@@ -666,18 +670,27 @@ function divergence(text, anchor) {
   const prefix = anchor.slice(0, length);
   const at = text.indexOf(prefix);
   if (text.indexOf(prefix, at + 1) !== -1) return void 0;
-  const expected = anchor.slice(length, length + 24);
-  const actual = text.slice(at + length, at + length + 24);
+  const actual = text.slice(at + length);
   return miss(
     text,
     at,
     at + length,
     false,
-    `the first ${length} characters of the anchor match. Then the anchor has ${quote(expected)} where the file has ${quote(actual)}.`
+    `the first ${[...prefix].length} characters of the anchor match. Then the anchor has ${quote(beginning(anchor.slice(length)))} where the file ${actual ? `has ${quote(beginning(actual))}` : "ends"}.`
   );
 }
-function nearMiss(text, anchor) {
-  return escapeSlip(text, anchor) ?? whitespaceSlip(text, anchor) ?? caseSlip(text, anchor) ?? divergence(text, anchor);
+function nearMissSearch(text) {
+  let stripped;
+  let lower;
+  return (anchor) => {
+    const escaping = escapeSlip(text, anchor);
+    if (escaping) return escaping;
+    stripped ??= withoutWhitespace(text);
+    const whitespace = whitespaceSlip(text, anchor, stripped);
+    if (whitespace) return whitespace;
+    lower ??= text.toLowerCase();
+    return caseSlip(text, anchor, lower) ?? divergence(text, anchor);
+  };
 }
 
 // src/feedback/diagnostics.ts
@@ -743,7 +756,7 @@ function excerpts(text, offsets) {
   }
   return output;
 }
-function boundaryDiagnostic(text, error) {
+function boundaryDiagnostic(text, error, nearMiss = nearMissSearch(text)) {
   const label = error.selector === "start" ? "Start" : "End";
   const lines = [`${label} selector ${clip(JSON.stringify(error.anchor), 512)}: ${error.kind}.`];
   if (error.startAt !== void 0) {
@@ -759,7 +772,7 @@ function boundaryDiagnostic(text, error) {
     );
     offsets.push(error.nextAt);
   }
-  const near = error.kind === "missing" ? nearMiss(text, error.anchor) : void 0;
+  const near = error.kind === "missing" ? nearMiss(error.anchor) : void 0;
   if (near) {
     lines.push(near.line);
     offsets.push(...near.offsets);
@@ -777,8 +790,8 @@ function boundaryDiagnostic(text, error) {
   lines.push(...excerpts(text, offsets));
   return boundedOutput(lines.join("\n")).text;
 }
-function failureReason(text, error) {
-  if (error instanceof BoundaryError) return boundaryDiagnostic(text, error);
+function failureReason(text, error, nearMiss) {
+  if (error instanceof BoundaryError) return boundaryDiagnostic(text, error, nearMiss);
   return error instanceof Error ? error.message : String(error);
 }
 function operationError(operation, path, error, writeStarted) {
@@ -1455,9 +1468,12 @@ async function edit(params, context) {
       const { text } = current;
       const result = replaceRanges(text, params.edits);
       if (result.errors) {
+        const nearMiss = nearMissSearch(text);
         throw new Error(
           boundedOutput(
-            result.errors.map(({ index, error }) => `Edit ${index + 1}: ${failureReason(text, error)}`).join("\n\n")
+            result.errors.map(
+              ({ index, error }) => `Edit ${index + 1}: ${failureReason(text, error, nearMiss)}`
+            ).join("\n\n")
           ).text
         );
       }
@@ -1491,10 +1507,9 @@ var boundaryEdit = defineTool(
 );
 
 // src/feedback/read-report.ts
-function readSection(text, result, index, maxLines, maxBytes) {
-  if (result.error) {
-    const diagnostic = boundaryDiagnostic(text, result.error);
-    const message = clip(diagnostic, Math.min(maxBytes - 64, 2048));
+function readSection(text, result, diagnostic, index, maxLines, maxBytes) {
+  if (!result.range) {
+    const message = clip(diagnostic ?? "", Math.min(maxBytes - 64, 2048));
     return `
 Range ${index + 1} | ERROR
 ${message}
@@ -1521,8 +1536,12 @@ function readReport(path, text, results, maxLines) {
   const failedCount = results.filter((result) => result.error).length;
   let output = `${displayPath(path)} | ${results.length} ranges | read-only${failedCount ? ` | ${failedCount} invalid ranges` : ""}
 `;
+  const nearMiss = nearMissSearch(text);
+  const diagnostics = results.map(
+    (result) => result.error && boundaryDiagnostic(text, result.error, nearMiss)
+  );
   const sections = results.map(
-    (result, index) => readSection(text, result, index, maxLines, ceiling)
+    (result, index) => readSection(text, result, diagnostics[index], index, maxLines, ceiling)
   );
   const fits = Buffer.byteLength(output) + sections.reduce((bytes, section) => bytes + Buffer.byteLength(section), 0) <= ceiling;
   for (const [index, section] of sections.entries()) {
@@ -1535,7 +1554,7 @@ function readReport(path, text, results, maxLines) {
     const allowance = fits ? remaining : Math.max(512, Math.floor(remaining / (results.length - index)));
     const result = results[index];
     if (!result) throw new Error("Missing range result");
-    output += Buffer.byteLength(section) <= allowance ? section : readSection(text, result, index, maxLines, allowance);
+    output += Buffer.byteLength(section) <= allowance ? section : readSection(text, result, diagnostics[index], index, maxLines, allowance);
   }
   return {
     text: output,

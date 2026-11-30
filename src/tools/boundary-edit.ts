@@ -3,6 +3,7 @@ import { type RangeReplacement, replaceRanges } from "../editing/ranges.js";
 import { failureReason, operationError } from "../feedback/diagnostics.js";
 import { editReport } from "../feedback/edit-report.js";
 import { boundedOutput } from "../feedback/limits.js";
+import { nearMissSearch } from "../feedback/near-miss.js";
 import { codexWriteDenial } from "../host/codex.js";
 import { withFileQueue } from "../host/file-queue.js";
 import { readCurrentFile } from "../host/files.js";
@@ -60,10 +61,13 @@ async function edit(params: EditInput, context: CallContext) {
       const { text } = current;
       const result = replaceRanges(text, params.edits);
       if (result.errors) {
+        const nearMiss = nearMissSearch(text);
         throw new Error(
           boundedOutput(
             result.errors
-              .map(({ index, error }) => `Edit ${index + 1}: ${failureReason(text, error)}`)
+              .map(
+                ({ index, error }) => `Edit ${index + 1}: ${failureReason(text, error, nearMiss)}`,
+              )
               .join("\n\n"),
           ).text,
         );

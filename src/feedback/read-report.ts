@@ -1,18 +1,19 @@
 import { blockStats, type RangeResult } from "../editing/ranges.js";
 import { boundaryDiagnostic } from "./diagnostics.js";
 import { clip, displayPath } from "./limits.js";
+import { nearMissSearch } from "./near-miss.js";
 import { rangePreview, span } from "./preview.js";
 
 function readSection(
   text: string,
   result: RangeResult,
+  diagnostic: string | undefined,
   index: number,
   maxLines: number | "all" | undefined,
   maxBytes: number,
 ) {
-  if (result.error) {
-    const diagnostic = boundaryDiagnostic(text, result.error);
-    const message = clip(diagnostic, Math.min(maxBytes - 64, 2048));
+  if (!result.range) {
+    const message = clip(diagnostic ?? "", Math.min(maxBytes - 64, 2048));
     return `\nRange ${index + 1} | ERROR\n${message}\n`;
   }
   const range = result.range;
@@ -37,8 +38,13 @@ export function readReport(
   const ceiling = 8192;
   const failedCount = results.filter((result) => result.error).length;
   let output = `${displayPath(path)} | ${results.length} ranges | read-only${failedCount ? ` | ${failedCount} invalid ranges` : ""}\n`;
+  // A section can be built twice to fit; its diagnostic searches the file, so it is built once.
+  const nearMiss = nearMissSearch(text);
+  const diagnostics = results.map(
+    (result) => result.error && boundaryDiagnostic(text, result.error, nearMiss),
+  );
   const sections = results.map((result, index) =>
-    readSection(text, result, index, maxLines, ceiling),
+    readSection(text, result, diagnostics[index], index, maxLines, ceiling),
   );
   // Do not impose a per-range byte limit when all requested output fits.
   const fits =
@@ -61,7 +67,7 @@ export function readReport(
     output +=
       Buffer.byteLength(section) <= allowance
         ? section
-        : readSection(text, result, index, maxLines, allowance);
+        : readSection(text, result, diagnostics[index], index, maxLines, allowance);
   }
   return {
     text: output,

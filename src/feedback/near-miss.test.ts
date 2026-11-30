@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { nearMiss } from "./near-miss.js";
+import { nearMissSearch } from "./near-miss.js";
+
+const nearMiss = (text: string, anchor: string) => nearMissSearch(text)(anchor);
 
 const file = "class Store {\n\tparse(input) {\r\n\t\treturn JSON.parse(input);\r\n\t}\n}\n";
 
@@ -14,6 +16,7 @@ describe("near misses for an anchor that occurs nowhere", () => {
     expect(nearMiss(file, "parse(input) {\n\t\treturn")?.line).toContain("CRLF line endings");
     expect(nearMiss("a\tb", "a b")?.line).toContain("tabs and spaces differ");
     expect(nearMiss("foo (bar)", "foo(bar)")?.line).toContain("amount or kind of whitespace");
+    expect(nearMiss("foo(bar)", "foo\t(bar)")?.line).toContain("amount or kind of whitespace");
     expect(nearMiss("x = 1;\nx = 1;\n", "x  =  1;")?.line).toContain("column 1 (and elsewhere)");
     expect(nearMiss(file, " \n ")).toBeUndefined();
   });
@@ -53,10 +56,27 @@ describe("near misses for an anchor that occurs nowhere", () => {
 
     expect(nearMiss(file, "parse(x)")).toBeUndefined();
     expect(nearMiss("const first = 1;\nconst second = 2;\n", "const third = 3;")).toBeUndefined();
-    expect(nearMiss("abcdefgh🙂z", "abcdefgh\uD83Dx")?.line).toContain("first 8 characters");
+    // Counts and quotes are in whole characters, as columns are.
+    const emoji = nearMiss(
+      `🙂🙂🙂🙂🙂🙂🙂🙂${"🙃".repeat(30)}`,
+      `🙂🙂🙂🙂🙂🙂🙂🙂x${"🙂".repeat(30)}`,
+    );
+    expect(emoji?.line).toContain("the first 8 characters of the anchor match");
+    expect(emoji?.line).toContain(`"x${"🙂".repeat(23)}" where the file has "${"🙃".repeat(24)}"`);
+    expect(nearMiss("abcdefgh🙂", "abcdefgh🙃")?.line).toContain("first 8 characters");
+    expect(nearMiss("const total = 1", "const total = 1;")?.line).toContain(
+      'the anchor has ";" where the file ends.',
+    );
   });
 
   it("finds nothing for an anchor unlike anything in the file", () => {
     expect(nearMiss(file, "function unrelated()")).toBeUndefined();
+  });
+
+  it("answers for several anchors from one search", () => {
+    const search = nearMissSearch(file);
+    expect(search("json.parse")?.line).toContain("case is ignored");
+    expect(search("  parse(input) {")?.line).toContain("whitespace is ignored");
+    expect(search("JSON.PARSE")?.line).toContain("case is ignored");
   });
 });

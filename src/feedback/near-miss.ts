@@ -84,14 +84,16 @@ function whitespaceDifference(anchor: string, actual: string) {
   if (visible.replaceAll("\r\n", "\n") === actual.replaceAll("\r\n", "\n")) {
     return `the file has ${actual.includes("\r\n") ? "CRLF" : "LF"} line endings there`;
   }
-  if (visible.includes("\t") !== actual.includes("\t")) return "tabs and spaces differ";
+  const blanks = (side: string) => side.replace(/[ \t]+/g, " ");
+  if (blanks(visible) === blanks(actual) && visible.includes("\t") !== actual.includes("\t")) {
+    return "tabs and spaces differ";
+  }
   return "the amount or kind of whitespace differs";
 }
 
-function whitespaceSlip(text: string, anchor: string) {
+function whitespaceSlip(text: string, anchor: string, file: ReturnType<typeof withoutWhitespace>) {
   const wanted = anchor.replace(/\s+/g, "");
   if (!wanted) return undefined;
-  const file = withoutWhitespace(text);
   const at = file.text.indexOf(wanted);
   if (at === -1) return undefined;
   const from = file.original(at);
@@ -108,8 +110,7 @@ function whitespaceSlip(text: string, anchor: string) {
   );
 }
 
-function caseSlip(text: string, anchor: string) {
-  const lower = text.toLowerCase();
+function caseSlip(text: string, anchor: string, lower: string) {
   const wanted = anchor.toLowerCase();
   // Lowercasing can change a string's length, which would shift every offset.
   if (lower.length !== text.length || wanted.length !== anchor.length) return undefined;
@@ -122,6 +123,11 @@ function caseSlip(text: string, anchor: string) {
     lower.indexOf(wanted, at + 1) !== -1,
     `the anchor matches when case is ignored. The file has ${quote(text.slice(at, at + anchor.length))}.`,
   );
+}
+
+/** Up to 24 characters, without half of a surrogate pair at the cut. */
+function beginning(text: string) {
+  return [...text.slice(0, 48)].slice(0, 24).join("");
 }
 
 /** Where the anchor stops matching, when its beginning identifies one place. */
@@ -140,23 +146,31 @@ function divergence(text: string, anchor: string) {
   const prefix = anchor.slice(0, length);
   const at = text.indexOf(prefix);
   if (text.indexOf(prefix, at + 1) !== -1) return undefined;
-  const expected = anchor.slice(length, length + 24);
-  const actual = text.slice(at + length, at + length + 24);
+  const actual = text.slice(at + length);
   return miss(
     text,
     at,
     at + length,
     false,
-    `the first ${length} characters of the anchor match. Then the anchor has ${quote(expected)} where the file has ${quote(actual)}.`,
+    `the first ${[...prefix].length} characters of the anchor match. Then the anchor has ${quote(beginning(anchor.slice(length)))} where the file ${actual ? `has ${quote(beginning(actual))}` : "ends"}.`,
   );
 }
 
-/** The most specific explanation available, from single linear passes over the file. */
-export function nearMiss(text: string, anchor: string): NearMiss | undefined {
-  return (
-    escapeSlip(text, anchor) ??
-    whitespaceSlip(text, anchor) ??
-    caseSlip(text, anchor) ??
-    divergence(text, anchor)
-  );
+/**
+ * A search for the most specific explanation available, using passes linear in
+ * the file. One search serves every missing anchor of a call, so the copies of
+ * the file it compares against are built once, when first needed.
+ */
+export function nearMissSearch(text: string) {
+  let stripped: ReturnType<typeof withoutWhitespace> | undefined;
+  let lower: string | undefined;
+  return (anchor: string): NearMiss | undefined => {
+    const escaping = escapeSlip(text, anchor);
+    if (escaping) return escaping;
+    stripped ??= withoutWhitespace(text);
+    const whitespace = whitespaceSlip(text, anchor, stripped);
+    if (whitespace) return whitespace;
+    lower ??= text.toLowerCase();
+    return caseSlip(text, anchor, lower) ?? divergence(text, anchor);
+  };
 }
