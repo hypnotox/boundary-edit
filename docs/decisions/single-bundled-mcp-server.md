@@ -22,6 +22,8 @@ The operator decided this on 2026-11-29. The implementation was verified in all 
 
 **A committed bundle rather than source or an install step.** Harnesses copy or clone the plugin and run what they find. OpenCode installs it under `node_modules`, where Node refuses to strip TypeScript types, so TypeScript sources cannot be the entry point. Requiring `npm install` or a build on the user's machine would break the marketplace install routes, which run no such step. Committing the build output satisfies both; the drift check keeps it honest.
 
+**One output file rather than a tree.** The bundle is build output that nobody edits, so splitting it would not make the code easier to read; `src/` carries that structure. A tree would add stale-file detection, a longer packed file list, and a separately shipped copy of `diff`. `.gitattributes` marks the file as generated so GitHub collapses its diffs.
+
 **Its own protocol implementation rather than the MCP SDK.** The server needs a small, fixed part of the protocol: lifecycle, tool listing and calls, and one client request for roots. Implementing that directly keeps the committed file small and reviewable and avoids bundling a large dependency into every install. Before the decision, a throwaway spike with the same approach connected and listed its tools in all five harnesses, and served model-driven calls in Claude Code and Codex.
 
 ## Accepted costs
