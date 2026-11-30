@@ -32,29 +32,6 @@ async function canonicalPath(path) {
     return resolve(path);
   }
 }
-var queues = /* @__PURE__ */ new Map();
-var admissions = Promise.resolve();
-function withFileQueue(locate, operation) {
-  const admitted = admissions.then(async () => {
-    const path = await locate();
-    const key = await canonicalPath(path);
-    const result = (queues.get(key) ?? Promise.resolve()).then(() => operation(path));
-    const settled = result.then(
-      () => void 0,
-      () => void 0
-    );
-    queues.set(key, settled);
-    void settled.then(() => {
-      if (queues.get(key) === settled) queues.delete(key);
-    });
-    return { result };
-  });
-  admissions = admitted.then(
-    () => void 0,
-    () => void 0
-  );
-  return admitted.then(({ result }) => result);
-}
 
 // src/host/codex.ts
 var codexCapabilities = { "codex/sandbox-state": {}, "codex/sandbox-state-meta": {} };
@@ -87,11 +64,7 @@ function entryPath(entry, target) {
 function covers(directory, target) {
   return target === directory || target.startsWith(directory.endsWith(sep) ? directory : directory + sep);
 }
-async function codexWriteDenial(meta, path) {
-  const fileSystem = record(record(sandboxState(meta)?.permissionProfile)?.file_system);
-  if (fileSystem?.type !== "restricted") return void 0;
-  const entries = Array.isArray(fileSystem.entries) ? fileSystem.entries : [];
-  const target = await canonicalPath(path);
+async function decisiveEntry(entries, target) {
   let decisive;
   for (const entry of entries) {
     const raw = record(entry) ? entryPath(entry, target) : void 0;
@@ -99,139 +72,22 @@ async function codexWriteDenial(meta, path) {
     const directory = await canonicalPath(raw);
     if (!covers(directory, target)) continue;
     const access = typeof entry.access === "string" ? entry.access : "none";
-    if (!decisive || directory.length > decisive.directory.length || directory.length === decisive.directory.length && access !== "write") {
-      decisive = { directory, access };
-    }
+    const margin = decisive ? directory.length - decisive.directory.length : 1;
+    if (margin > 0 || margin === 0 && access !== "write") decisive = { directory, access };
   }
+  return decisive;
+}
+async function codexWriteDenial(meta, path) {
+  const fileSystem = record(record(sandboxState(meta)?.permissionProfile)?.file_system);
+  if (fileSystem?.type !== "restricted") return void 0;
+  const entries = Array.isArray(fileSystem.entries) ? fileSystem.entries : [];
+  const decisive = await decisiveEntry(entries, await canonicalPath(path));
   if (decisive?.access === "write") return void 0;
   return `Codex's permission profile for this session does not allow writing here${decisive ? ` (${decisive.access} access under ${JSON.stringify(decisive.directory)})` : ""}. Change the session's sandbox mode to edit this file.`;
 }
 
-// src/mcp/server.ts
-import { fileURLToPath as fileURLToPath2 } from "node:url";
-var protocolVersions = ["2025-11-25", "2025-06-18"];
-var methodNotFound = -32601;
-var invalidParams = -32602;
-function serve(options, input, output) {
-  const pending = /* @__PURE__ */ new Map();
-  const running = /* @__PURE__ */ new Set();
-  let clientHasRoots = false;
-  let roots;
-  let nextId = 0;
-  const send = (message) => {
-    const line = JSON.stringify({ jsonrpc: "2.0", ...message }).replace(
-      /[\u2028\u2029]/g,
-      (separator) => separator === "\u2028" ? "\\u2028" : "\\u2029"
-    );
-    output.write(`${line}
-`);
-  };
-  const fail = (id, code, message) => send({ id, error: { code, message } });
-  const requestRoots = () => new Promise((resolve3) => {
-    const id = `roots-${++nextId}`;
-    const timer = setTimeout(() => {
-      pending.delete(id);
-      resolve3(void 0);
-    }, options.rootsTimeoutMs ?? 3e3);
-    timer.unref();
-    pending.set(id, (message) => {
-      clearTimeout(timer);
-      const listed = message.result?.roots;
-      if (!Array.isArray(listed)) return resolve3(void 0);
-      const paths = [];
-      for (const root of listed) {
-        try {
-          paths.push(fileURLToPath2(root.uri));
-        } catch {
-        }
-      }
-      resolve3(paths);
-    });
-    send({ id, method: "roots/list" });
-  });
-  const listRoots = async () => {
-    if (!clientHasRoots) return void 0;
-    roots ??= requestRoots();
-    const request = roots;
-    const listed = await request;
-    if (listed === void 0 && roots === request) roots = void 0;
-    return listed;
-  };
-  const call = async (id, params) => {
-    const tool2 = options.tools.find((candidate) => candidate.name === params?.name);
-    if (!tool2) return fail(id, invalidParams, `Unknown tool: ${String(params?.name)}`);
-    const result = await tool2.run(params?.arguments ?? {}, { meta: params?._meta, roots: listRoots }).catch((error) => ({
-      text: error instanceof Error ? error.message : String(error),
-      isError: true
-    }));
-    send({
-      id,
-      result: { content: [{ type: "text", text: result.text }], isError: result.isError }
-    });
-  };
-  const handle = (message) => {
-    const { id, method, params } = message;
-    if (method === void 0) {
-      if (typeof id === "string") {
-        const resolve3 = pending.get(id);
-        pending.delete(id);
-        resolve3?.(message);
-      }
-      return;
-    }
-    if (id === void 0) {
-      if (method === "notifications/roots/list_changed") roots = void 0;
-      return;
-    }
-    if (method === "initialize") {
-      clientHasRoots = Boolean(
-        params?.capabilities?.roots
-      );
-      const requested = params?.protocolVersion;
-      send({
-        id,
-        result: {
-          protocolVersion: protocolVersions.find((version2) => version2 === requested) ?? protocolVersions[0],
-          capabilities: { tools: {}, experimental: options.experimental },
-          serverInfo: { name: options.name, version: options.version },
-          instructions: options.instructions
-        }
-      });
-    } else if (method === "ping") {
-      send({ id, result: {} });
-    } else if (method === "tools/list") {
-      send({
-        id,
-        result: {
-          tools: options.tools.map(({ name, title, description, inputSchema, annotations }) => ({
-            name,
-            title,
-            description,
-            inputSchema,
-            annotations
-          }))
-        }
-      });
-    } else if (method === "tools/call") {
-      const work = call(id, params).finally(() => running.delete(work));
-      running.add(work);
-    } else {
-      fail(id, methodNotFound, `Method not found: ${method}`);
-    }
-  };
-  const receive = (line) => {
-    if (!line.trim()) return;
-    let message;
-    try {
-      message = JSON.parse(line);
-    } catch {
-      return fail(null, -32700, "Parse error");
-    }
-    if (!message || typeof message !== "object" || Array.isArray(message)) {
-      return fail(null, -32600, "Invalid request");
-    }
-    handle(message);
-  };
+// src/mcp/lines.ts
+function readLines(input, receive) {
   return new Promise((resolve3) => {
     let buffered = "";
     input.setEncoding("utf8");
@@ -245,16 +101,177 @@ function serve(options, input, output) {
     });
     input.on("end", () => {
       receive(buffered);
-      for (const answer of pending.values()) answer({});
-      pending.clear();
-      void Promise.all(running).then(() => resolve3());
+      resolve3();
     });
   });
 }
+function encodeLine(message) {
+  const json = JSON.stringify(message).replace(
+    /[\u2028\u2029]/g,
+    (separator) => separator === "\u2028" ? "\\u2028" : "\\u2029"
+  );
+  return `${json}
+`;
+}
 
-// src/tools/tools.ts
+// src/mcp/roots.ts
+import { fileURLToPath as fileURLToPath2 } from "node:url";
+function rootPaths(result) {
+  const listed = result?.roots;
+  if (!Array.isArray(listed)) return void 0;
+  const paths = [];
+  for (const root of listed) {
+    try {
+      paths.push(fileURLToPath2(root.uri));
+    } catch {
+    }
+  }
+  return paths;
+}
+function clientRoots({ request, timeoutMs }) {
+  const pending = /* @__PURE__ */ new Map();
+  let nextId = 0;
+  let current;
+  const ask = () => new Promise((resolve3) => {
+    const id = `roots-${++nextId}`;
+    const timer = setTimeout(() => settle(id, void 0), timeoutMs);
+    timer.unref();
+    pending.set(id, (roots) => {
+      clearTimeout(timer);
+      resolve3(roots);
+    });
+    request(id);
+  });
+  const settle = (id, roots) => {
+    const resolve3 = pending.get(id);
+    pending.delete(id);
+    resolve3?.(roots);
+  };
+  return {
+    /**
+     * One answer serves every call until the client announces a change. A
+     * request that failed or timed out is not remembered, so the next call asks again.
+     */
+    async list() {
+      current ??= ask();
+      const asked = current;
+      const listed = await asked;
+      if (listed === void 0 && current === asked) current = void 0;
+      return listed;
+    },
+    /** The client answered the request `id`. */
+    answer: (id, result) => settle(id, rootPaths(result)),
+    /** The client announced a change. */
+    forget() {
+      current = void 0;
+    },
+    /** The client is gone: stop waiting for its answers so started calls can finish. */
+    close() {
+      for (const id of [...pending.keys()]) settle(id, void 0);
+    }
+  };
+}
+
+// src/mcp/server.ts
+var protocolVersions = ["2025-11-25", "2025-06-18"];
+var parseError = -32700;
+var invalidRequest = -32600;
+var methodNotFound = -32601;
+var invalidParams = -32602;
+async function serve(options, input, output) {
+  const running = /* @__PURE__ */ new Set();
+  let clientHasRoots = false;
+  const send = (message) => {
+    output.write(encodeLine({ jsonrpc: "2.0", ...message }));
+  };
+  const fail = (id, code, message) => send({ id, error: { code, message } });
+  const roots = clientRoots({
+    request: (id) => send({ id, method: "roots/list" }),
+    timeoutMs: options.rootsTimeoutMs ?? 3e3
+  });
+  const initialize = (params) => {
+    clientHasRoots = Boolean(params?.capabilities?.roots);
+    const requested = params?.protocolVersion;
+    return {
+      protocolVersion: protocolVersions.find((version2) => version2 === requested) ?? protocolVersions[0],
+      capabilities: { tools: {}, experimental: options.experimental },
+      serverInfo: { name: options.name, version: options.version },
+      instructions: options.instructions
+    };
+  };
+  const listTools = () => ({
+    tools: options.tools.map(({ name, title, description, inputSchema, annotations }) => ({
+      name,
+      title,
+      description,
+      inputSchema,
+      annotations
+    }))
+  });
+  const call = async (id, params) => {
+    const tool = options.tools.find((candidate) => candidate.name === params?.name);
+    if (!tool) return fail(id, invalidParams, `Unknown tool: ${String(params?.name)}`);
+    const result = await tool.run(params?.arguments ?? {}, {
+      meta: params?._meta,
+      roots: async () => clientHasRoots ? roots.list() : void 0
+    }).catch(
+      (error) => ({
+        text: error instanceof Error ? error.message : String(error),
+        isError: true
+      })
+    );
+    send({
+      id,
+      result: { content: [{ type: "text", text: result.text }], isError: result.isError }
+    });
+  };
+  const start = (work) => {
+    const tracked = work.finally(() => running.delete(tracked));
+    running.add(tracked);
+  };
+  const handleRequest = (id, method, params) => {
+    switch (method) {
+      case "initialize":
+        return send({ id, result: initialize(params) });
+      case "ping":
+        return send({ id, result: {} });
+      case "tools/list":
+        return send({ id, result: listTools() });
+      case "tools/call":
+        return start(call(id, params));
+      default:
+        return fail(id, methodNotFound, `Method not found: ${method}`);
+    }
+  };
+  const handle = ({ id, method, params, result }) => {
+    if (method === void 0) {
+      if (typeof id === "string") roots.answer(id, result);
+    } else if (id !== void 0) {
+      handleRequest(id, method, params);
+    } else if (method === "notifications/roots/list_changed") {
+      roots.forget();
+    }
+  };
+  const receive = (line) => {
+    if (!line.trim()) return;
+    let message;
+    try {
+      message = JSON.parse(line);
+    } catch {
+      return fail(null, parseError, "Parse error");
+    }
+    if (!message || typeof message !== "object" || Array.isArray(message)) {
+      return fail(null, invalidRequest, "Invalid request");
+    }
+    handle(message);
+  };
+  await readLines(input, receive);
+  roots.close();
+  await Promise.all(running);
+}
+
+// src/tools/boundary-edit.ts
 import { promises as fs2 } from "node:fs";
-import { isAbsolute as isAbsolute2, resolve as resolve2 } from "node:path";
 
 // src/editing/ranges.ts
 var BoundaryError = class extends Error {
@@ -354,6 +371,32 @@ function resolveRanges(text, ranges) {
     }
   });
 }
+function overlapErrors(sorted) {
+  const errors = [];
+  let previous;
+  let insertion;
+  for (const region of sorted) {
+    const inserts = region.from === region.to;
+    let conflict;
+    if (inserts && insertion?.from === region.from) conflict = insertion;
+    else if (previous && region.from < previous.to) conflict = previous;
+    if (conflict) {
+      errors.push({
+        index: region.index,
+        error: new Error(
+          `Replacement region overlaps edit ${conflict.index + 1}. Merge the edits or choose disjoint regions; shared context anchors are allowed.`
+        )
+      });
+    }
+    if (inserts) insertion = region;
+    if (!previous || region.to > previous.to) previous = region;
+  }
+  return errors;
+}
+function outcome(selected, replacement) {
+  if (selected === replacement) return "unchanged";
+  return replacement === "" ? "deleted" : "replaced";
+}
 function replaceRanges(text, edits) {
   const resolved = resolveRanges(text, edits);
   const errors = [];
@@ -372,21 +415,7 @@ function replaceRanges(text, edits) {
     return result.range ? [{ index, ...result.range, inserted: edit2.replacement }] : [];
   });
   const sorted = [...entries].sort((a, b) => a.from - b.from || a.to - b.to);
-  let previous;
-  let insertion;
-  for (const entry of sorted) {
-    const conflict = entry.from === entry.to && insertion?.from === entry.from ? insertion : previous && entry.from < previous.to ? previous : void 0;
-    if (conflict) {
-      errors.push({
-        index: entry.index,
-        error: new Error(
-          `Replacement region overlaps edit ${conflict.index + 1}. Merge the edits or choose disjoint regions; shared context anchors are allowed.`
-        )
-      });
-    }
-    if (entry.from === entry.to) insertion = entry;
-    if (!previous || entry.to > previous.to) previous = entry;
-  }
+  errors.push(...overlapErrors(sorted));
   if (errors.length) return { errors };
   let cursor = 0;
   const parts = [];
@@ -397,13 +426,153 @@ function replaceRanges(text, edits) {
   parts.push(text.slice(cursor));
   return {
     text: parts.join(""),
-    entries: entries.map(({ inserted, ...entry }) => ({
-      ...entry,
-      selected: blockStats(text.slice(entry.from, entry.to)),
-      replacement: blockStats(inserted),
-      outcome: text.slice(entry.from, entry.to) === inserted ? "unchanged" : inserted === "" ? "deleted" : "replaced"
-    }))
+    entries: entries.map(({ inserted, ...entry }) => {
+      const selected = text.slice(entry.from, entry.to);
+      return {
+        ...entry,
+        selected: blockStats(selected),
+        replacement: blockStats(inserted),
+        outcome: outcome(selected, inserted)
+      };
+    })
   };
+}
+
+// src/feedback/limits.ts
+var previewLimits = { maxLines: 190, maxBytes: 6 * 1024 };
+function truncateHead(content, limits) {
+  const lines = content.length ? content.split("\n") : [];
+  if (content.endsWith("\n")) lines.pop();
+  if (lines.length <= limits.maxLines && Buffer.byteLength(content, "utf8") <= limits.maxBytes) {
+    return { content, truncated: false };
+  }
+  const kept = [];
+  let bytes = 0;
+  for (const line of lines.slice(0, limits.maxLines)) {
+    const next = Buffer.byteLength(line, "utf8") + (kept.length ? 1 : 0);
+    if (bytes + next > limits.maxBytes) break;
+    kept.push(line);
+    bytes += next;
+  }
+  return { content: kept.join("\n"), truncated: true };
+}
+function clip(text, maxBytes) {
+  if (Buffer.byteLength(text, "utf8") <= maxBytes) return text;
+  let bytes = 0;
+  let end = 0;
+  for (const char of text) {
+    bytes += Buffer.byteLength(char, "utf8");
+    if (bytes > maxBytes - 16) break;
+    end += char.length;
+  }
+  return `${text.slice(0, end)}[\u2026truncated]`;
+}
+function displayPath(path) {
+  return clip(JSON.stringify(path), 512);
+}
+function boundedOutput(text) {
+  let clipped = false;
+  const lines = text.split("\n").map((line) => {
+    const next = clip(line, 2048);
+    clipped ||= next !== line;
+    return next;
+  });
+  const output = truncateHead(lines.join("\n"), previewLimits);
+  const truncated = clipped || output.truncated;
+  return {
+    text: output.content + (truncated ? "\n[Output truncated; read the file to inspect the rest.]" : ""),
+    truncated
+  };
+}
+
+// src/feedback/diagnostics.ts
+function advice(error) {
+  switch (error.kind) {
+    case "empty":
+      return [
+        "Supply nonempty literal content for this selector; reread the relevant file content."
+      ];
+    case "ambiguous":
+      return [
+        `${error.countExact ? "" : "At least "}${error.matchCount} matches (${error.countExact ? "exact total" : "search stopped"}); showing ${error.candidates.length}.`,
+        `Use a more distinctive ${error.selector} anchor, including adjacent literal content if needed.`
+      ];
+    case "invalid UTF-8":
+      return [
+        "Use complete Unicode characters in anchors, not unpaired surrogates; reread and copy the exact content."
+      ];
+    case "reversed":
+      return [
+        "End position is before start. Choose a later end or correct the before/after sides; positions do not snap to lines."
+      ];
+    case "missing":
+      return [
+        "Matching is literal and case-sensitive, including whitespace and LF/CRLF. Reread the relevant content and copy the exact anchor."
+      ];
+  }
+}
+function physicalLines(text) {
+  const lines = text.split("\n");
+  if (text.endsWith("\n")) lines.pop();
+  return lines;
+}
+function excerpts(text, offsets) {
+  const fileLines = physicalLines(text);
+  const shown = /* @__PURE__ */ new Set();
+  const focuses = /* @__PURE__ */ new Map();
+  for (const offset of offsets) {
+    const at = location(text, offset);
+    if (!focuses.has(at.line)) focuses.set(at.line, at.offset);
+    const last = Math.min(fileLines.length, at.line + 1);
+    for (let line = Math.max(1, at.line - 1); line <= last; line++) shown.add(line);
+  }
+  const output = [];
+  let previous = 0;
+  for (const line of [...shown].sort((a, b) => a - b)) {
+    if (previous && line > previous + 1) output.push("[context omitted]");
+    const source = fileLines[line - 1]?.replace(/\r$/, "") ?? "";
+    let from = Math.max(0, (focuses.get(line) ?? 0) - 24);
+    if (from && /[\uDC00-\uDFFF]/.test(source[from] ?? "")) from++;
+    output.push(clip(`${line} | ${from ? "[\u2026] " : ""}${source.slice(from)}`, 256));
+    previous = line;
+  }
+  return output;
+}
+function boundaryDiagnostic(text, error) {
+  const label = error.selector === "start" ? "Start" : "End";
+  const lines = [`${label} selector ${clip(JSON.stringify(error.anchor), 512)}: ${error.kind}.`];
+  if (error.startAt !== void 0) {
+    const start = location(text, error.startAt);
+    lines.push(`Resolved start: line ${start.line}, column ${start.column}.`);
+  }
+  lines.push(...advice(error));
+  const offsets = [];
+  for (const candidate of error.candidates) {
+    const last = candidate.at + error.anchor.length - 1;
+    const at = location(text, candidate.at);
+    const finish = location(text, last);
+    lines.push(
+      `Candidate line ${at.line}, column ${at.column}${finish.line !== at.line ? `, through line ${finish.line}` : ""}.`
+    );
+    offsets.push(candidate.at, last);
+  }
+  if (error.startAt !== void 0) offsets.push(error.startAt);
+  lines.push(...excerpts(text, offsets));
+  return boundedOutput(lines.join("\n")).text;
+}
+function failureReason(text, error) {
+  if (error instanceof BoundaryError) return boundaryDiagnostic(text, error);
+  return error instanceof Error ? error.message : String(error);
+}
+function operationError(operation, path, error, writeStarted) {
+  const message = error instanceof Error ? error.message : String(error);
+  const reason = boundedOutput(message).text;
+  return new Error(
+    `${operation} failed for ${displayPath(path)}.
+${writeStarted ? "Writing began; the file may be partially modified. Reread it before retrying." : "No changes were made by this operation."}
+${reason}`,
+    { cause: error }
+  );
 }
 
 // node_modules/diff/libesm/diff/base.js
@@ -716,35 +885,7 @@ function generateDiffString(oldContent, newContent, contextLines = 4) {
   return output.join("\n");
 }
 
-// src/feedback/feedback.ts
-var previewLimits = { maxLines: 190, maxBytes: 6 * 1024 };
-function truncateHead(content, limits) {
-  const lines = content.length ? content.split("\n") : [];
-  if (content.endsWith("\n")) lines.pop();
-  if (lines.length <= limits.maxLines && Buffer.byteLength(content, "utf8") <= limits.maxBytes) {
-    return { content, truncated: false };
-  }
-  const kept = [];
-  let bytes = 0;
-  for (const line of lines.slice(0, limits.maxLines)) {
-    const next = Buffer.byteLength(line, "utf8") + (kept.length ? 1 : 0);
-    if (bytes + next > limits.maxBytes) break;
-    kept.push(line);
-    bytes += next;
-  }
-  return { content: kept.join("\n"), truncated: true };
-}
-function clip(text, maxBytes) {
-  if (Buffer.byteLength(text, "utf8") <= maxBytes) return text;
-  let bytes = 0;
-  let end = 0;
-  for (const char of text) {
-    bytes += Buffer.byteLength(char, "utf8");
-    if (bytes > maxBytes - 16) break;
-    end += char.length;
-  }
-  return `${text.slice(0, end)}[\u2026truncated]`;
-}
+// src/feedback/preview.ts
 function clipLine(text, maxBytes) {
   if (Buffer.byteLength(text, "utf8") <= maxBytes) return text;
   const budget = Math.floor(maxBytes / 2);
@@ -757,28 +898,6 @@ function clipLine(text, maxBytes) {
     suffix = char + suffix;
   }
   return clip(text, budget) + suffix;
-}
-function displayPath(path) {
-  return clip(JSON.stringify(path), 512);
-}
-function boundedOutput(text) {
-  let clipped = false;
-  const lines = text.split("\n").map((line) => {
-    const next = clip(line, 2048);
-    clipped ||= next !== line;
-    return next;
-  });
-  const output = truncateHead(lines.join("\n"), previewLimits);
-  const truncated = clipped || output.truncated;
-  return {
-    text: output.content + (truncated ? "\n[Output truncated; read the file to inspect the rest.]" : ""),
-    truncated
-  };
-}
-function physicalLines(text) {
-  const lines = text.split("\n");
-  if (text.endsWith("\n")) lines.pop();
-  return lines;
 }
 function rangePreview(text, maxLines = 40, maxBytes = 6144) {
   const lines = text.match(/[^\n]*\n|[^\n]+$/g) ?? [];
@@ -811,144 +930,52 @@ function rangePreview(text, maxLines = 40, maxBytes = 6144) {
 function span(range) {
   return `[${range.start.line}:${range.start.column}, ${range.end.line}:${range.end.column})`;
 }
-function readSection(text, result, index, maxLines, maxBytes) {
-  if (result.error) {
-    const diagnostic = boundaryDiagnostic(text, result.error);
-    const message = clip(diagnostic, Math.min(maxBytes - 64, 2048));
-    return {
-      text: `
-Range ${index + 1} | ERROR
-${message}
-`,
-      details: { index, truncated: message !== diagnostic, error: result.error.kind }
-    };
-  }
-  const range = result.range;
-  const selectedText = text.slice(range.from, range.to);
-  const selected = blockStats(selectedText);
-  const header = `
-Range ${index + 1} | ${span(range)} | ${selected.lines} lines, ${selected.bytes} bytes`;
-  const preview = rangePreview(
-    selectedText,
-    maxLines,
-    maxBytes - Buffer.byteLength(`${header} | complete
 
-`)
-  );
-  return {
-    text: `${header} | ${preview.truncated ? "truncated" : "complete"}
-${preview.text}
-`,
-    details: { index, span: span(range), selected, truncated: preview.truncated }
-  };
+// src/feedback/edit-report.ts
+function editReport(path, text, result, changed) {
+  const diff = boundedOutput(generateDiffString(text, result.text));
+  const summary = boundedOutput(
+    `${displayPath(path)} | ${result.entries.length} edits | ${changed ? "changed" : "unchanged"}
+` + result.entries.map(
+      (entry) => `Edit ${entry.index + 1}: ${entry.outcome} | original ${span(entry)} | ${entry.selected.lines} lines, ${entry.selected.bytes} bytes \u2192 ${entry.replacement.lines} lines, ${entry.replacement.bytes} bytes`
+    ).join("\n") + (diff.truncated ? "\n[Diff preview truncated; read the file to inspect the result.]" : "")
+  ).text;
+  return boundedOutput(summary + (diff.text ? `
+
+${diff.text}` : "")).text;
 }
-function readFeedback(path, text, results, maxLines) {
-  const ceiling = 8192;
-  const failedCount = results.filter((result) => result.error).length;
-  let output = `${displayPath(path)} | ${results.length} ranges | read-only${failedCount ? ` | ${failedCount} invalid ranges` : ""}
-`;
-  const sections = results.map(
-    (result, index) => readSection(text, result, index, maxLines, ceiling)
+
+// src/host/file-queue.ts
+var queues = /* @__PURE__ */ new Map();
+var admissions = Promise.resolve();
+function withFileQueue(locate, operation) {
+  const admitted = admissions.then(async () => {
+    const path = await locate();
+    const key = await canonicalPath(path);
+    const result = (queues.get(key) ?? Promise.resolve()).then(() => operation(path));
+    const settled = result.then(
+      () => void 0,
+      () => void 0
+    );
+    queues.set(key, settled);
+    void settled.then(() => {
+      if (queues.get(key) === settled) queues.delete(key);
+    });
+    return { result };
+  });
+  admissions = admitted.then(
+    () => void 0,
+    () => void 0
   );
-  const fits = Buffer.byteLength(output) + sections.reduce((bytes, section) => bytes + Buffer.byteLength(section.text), 0) <= ceiling;
-  const ranges = [];
-  for (const [index, section] of sections.entries()) {
-    const remaining = ceiling - Buffer.byteLength(output) - (fits ? 0 : 128);
-    if (!fits && remaining < 512) {
-      output += `
-[Output ceiling reached; ranges ${index + 1}\u2013${results.length} omitted. Request fewer ranges.]`;
-      break;
-    }
-    const allowance = fits ? remaining : Math.max(512, Math.floor(remaining / (results.length - index)));
-    const result = results[index];
-    if (!result) throw new Error("Missing range result");
-    const shown = Buffer.byteLength(section.text) <= allowance ? section : readSection(text, result, index, maxLines, allowance);
-    output += shown.text;
-    ranges.push(shown.details);
-  }
-  return {
-    text: output,
-    ranges,
-    truncated: ranges.length < results.length || ranges.some((range) => range.truncated),
-    failed: failedCount > 0
-  };
-}
-function boundaryDiagnostic(text, error) {
-  const label = error.selector === "start" ? "Start" : "End";
-  const lines = [`${label} selector ${clip(JSON.stringify(error.anchor), 512)}: ${error.kind}.`];
-  if (error.startAt !== void 0) {
-    const start = location(text, error.startAt);
-    lines.push(`Resolved start: line ${start.line}, column ${start.column}.`);
-  }
-  if (error.kind === "empty") {
-    lines.push(
-      "Supply nonempty literal content for this selector; reread the relevant file content."
-    );
-  } else if (error.kind === "ambiguous") {
-    lines.push(
-      `${error.countExact ? "" : "At least "}${error.matchCount} matches (${error.countExact ? "exact total" : "search stopped"}); showing ${error.candidates.length}.`,
-      `Use a more distinctive ${error.selector} anchor, including adjacent literal content if needed.`
-    );
-  } else if (error.kind === "invalid UTF-8") {
-    lines.push(
-      "Use complete Unicode characters in anchors, not unpaired surrogates; reread and copy the exact content."
-    );
-  } else if (error.kind === "reversed") {
-    lines.push(
-      "End position is before start. Choose a later end or correct the before/after sides; positions do not snap to lines."
-    );
-  } else {
-    lines.push(
-      "Matching is literal and case-sensitive, including whitespace and LF/CRLF. Reread the relevant content and copy the exact anchor."
-    );
-  }
-  const windows = /* @__PURE__ */ new Set();
-  const focuses = /* @__PURE__ */ new Map();
-  const fileLines = physicalLines(text);
-  const addContext = (offset) => {
-    const at = location(text, offset);
-    if (!focuses.has(at.line)) focuses.set(at.line, at.offset);
-    for (let line = Math.max(1, at.line - 1); line <= Math.min(fileLines.length, at.line + 1); line++)
-      windows.add(line);
-    return at;
-  };
-  for (const candidate of error.candidates) {
-    const at = addContext(candidate.at);
-    const finish = addContext(candidate.at + error.anchor.length - 1);
-    lines.push(
-      `Candidate line ${at.line}, column ${at.column}${finish.line !== at.line ? `, through line ${finish.line}` : ""}.`
-    );
-  }
-  if (error.startAt !== void 0) addContext(error.startAt);
-  let previous = 0;
-  for (const line of [...windows].sort((a, b) => a - b)) {
-    if (previous && line > previous + 1) lines.push("[context omitted]");
-    const source = fileLines[line - 1]?.replace(/\r$/, "") ?? "";
-    let from = Math.max(0, (focuses.get(line) ?? 0) - 24);
-    if (from && /[\uDC00-\uDFFF]/.test(source[from] ?? "")) from++;
-    lines.push(clip(`${line} | ${from ? "[\u2026] " : ""}${source.slice(from)}`, 256));
-    previous = line;
-  }
-  return boundedOutput(lines.join("\n")).text;
-}
-function operationError(operation, path, error, writeStarted) {
-  const message = error instanceof Error ? error.message : String(error);
-  const reason = boundedOutput(message).text;
-  return Object.assign(
-    new Error(
-      `${operation} failed for ${displayPath(path)}.
-${writeStarted ? "Writing began; the file may be partially modified. Reread it before retrying." : "No changes were made by this operation."}
-${reason}`,
-      { cause: error }
-    ),
-    error instanceof Error && "code" in error ? { code: error.code } : {}
-  );
+  return admitted.then(({ result }) => result);
 }
 
 // src/host/workspace.ts
-async function baseDirectory(sources) {
-  if (sources.sandboxCwd) return sources.sandboxCwd;
-  const roots = await sources.roots() ?? [];
+import { isAbsolute as isAbsolute2, resolve as resolve2 } from "node:path";
+async function baseDirectory(context) {
+  const sandboxCwd = codexSandboxCwd(context.meta);
+  if (sandboxCwd) return sandboxCwd;
+  const roots = await context.roots() ?? [];
   if (roots.length === 1 && roots[0]) return roots[0];
   if (roots.length > 1) {
     throw new Error(
@@ -959,6 +986,12 @@ async function baseDirectory(sources) {
     "The workspace directory is unknown in this session, so a relative path cannot be resolved. Pass an absolute path."
   );
 }
+async function resolveTarget(path, context) {
+  const local = expandPath(path);
+  if (isAbsolute2(local)) return { absolutePath: resolve2(local), shown: path };
+  const absolutePath = resolve2(await baseDirectory(context), local);
+  return { absolutePath, shown: absolutePath };
+}
 
 // src/tools/schema.ts
 function kind(value) {
@@ -966,54 +999,97 @@ function kind(value) {
   if (Array.isArray(value)) return "array";
   return Number.isInteger(value) ? "integer" : typeof value;
 }
+var typeNames = {
+  object: "an object",
+  array: "an array",
+  string: "a string",
+  integer: "an integer"
+};
 function validate(schema, value, at = "arguments") {
   if (schema.anyOf) {
-    return schema.anyOf.some((option) => validate(option, value, at).length === 0) ? [] : [
-      `${at}: ${schema.description ? "must match its description" : "has an unsupported value"} (got ${kind(value)})`
-    ];
+    if (schema.anyOf.some((option) => validate(option, value, at).length === 0)) return [];
+    const problem = schema.description ? "must match its description" : "has an unsupported value";
+    return [`${at}: ${problem} (got ${kind(value)})`];
   }
   if (schema.enum) {
-    return schema.enum.includes(value) ? [] : [`${at}: must be one of ${schema.enum.map((option) => JSON.stringify(option)).join(", ")}`];
+    if (schema.enum.includes(value)) return [];
+    const options = schema.enum.map((option) => JSON.stringify(option)).join(", ");
+    return [`${at}: must be one of ${options}`];
   }
   if (schema.type && kind(value) !== schema.type) {
-    return [
-      `${at}: must be ${schema.type === "array" ? "an array" : schema.type === "object" ? "an object" : `a${schema.type === "integer" ? "n" : ""} ${schema.type}`} (got ${kind(value)})`
-    ];
+    return [`${at}: must be ${typeNames[schema.type]} (got ${kind(value)})`];
   }
+  if (typeof value === "string") return stringProblems(schema, value, at);
+  if (typeof value === "number") return numberProblems(schema, value, at);
+  if (Array.isArray(value)) return arrayProblems(schema, value, at);
+  if (schema.type === "object") {
+    return objectProblems(schema, value, at);
+  }
+  return [];
+}
+function stringProblems({ minLength }, value, at) {
+  return minLength !== void 0 && value.length < minLength ? [`${at}: must not be empty`] : [];
+}
+function numberProblems({ minimum }, value, at) {
+  return minimum !== void 0 && value < minimum ? [`${at}: must be at least ${minimum}`] : [];
+}
+function arrayProblems({ minItems, items }, value, at) {
   const problems = [];
-  if (typeof value === "string" && schema.minLength !== void 0 && value.length < schema.minLength) {
-    problems.push(`${at}: must not be empty`);
+  if (minItems !== void 0 && value.length < minItems) {
+    problems.push(`${at}: must contain at least ${minItems} item${minItems === 1 ? "" : "s"}`);
   }
-  if (typeof value === "number" && schema.minimum !== void 0 && value < schema.minimum) {
-    problems.push(`${at}: must be at least ${schema.minimum}`);
+  if (items) {
+    for (const [index, item] of value.entries()) {
+      problems.push(...validate(items, item, `${at}[${index}]`));
+    }
   }
-  if (Array.isArray(value)) {
-    if (schema.minItems !== void 0 && value.length < schema.minItems) {
-      problems.push(
-        `${at}: must contain at least ${schema.minItems} item${schema.minItems === 1 ? "" : "s"}`
-      );
-    }
-    if (schema.items) {
-      for (const [index, item] of value.entries()) {
-        problems.push(...validate(schema.items, item, `${at}[${index}]`));
-      }
-    }
-  } else if (schema.type === "object") {
-    const fields = value;
-    for (const name of schema.required ?? []) {
-      if (!Object.hasOwn(fields, name)) problems.push(`${at}.${name}: is required`);
-    }
-    for (const [name, field] of Object.entries(fields)) {
-      const property = schema.properties && Object.hasOwn(schema.properties, name) ? schema.properties[name] : void 0;
-      if (property) problems.push(...validate(property, field, `${at}.${name}`));
-      else if (schema.additionalProperties === false)
-        problems.push(`${at}.${name}: is not a known property`);
+  return problems;
+}
+function objectProblems(schema, fields, at) {
+  const problems = [];
+  for (const name of schema.required ?? []) {
+    if (!Object.hasOwn(fields, name)) problems.push(`${at}.${name}: is required`);
+  }
+  const properties = schema.properties ?? {};
+  for (const [name, field] of Object.entries(fields)) {
+    const property = Object.hasOwn(properties, name) ? properties[name] : void 0;
+    if (property) problems.push(...validate(property, field, `${at}.${name}`));
+    else if (schema.additionalProperties === false) {
+      problems.push(`${at}.${name}: is not a known property`);
     }
   }
   return problems;
 }
 
-// src/tools/tools.ts
+// src/tools/define-tool.ts
+function defineTool(definition, execute) {
+  return {
+    ...definition,
+    async run(input, context) {
+      const problems = validate(definition.inputSchema, input);
+      if (problems.length) {
+        return {
+          text: boundedOutput(
+            `Invalid arguments for ${definition.name}. No changes were made.
+${problems.map((problem) => `- ${problem}`).join("\n")}`
+          ).text,
+          isError: true
+        };
+      }
+      try {
+        return await execute(input, context);
+      } catch (error) {
+        return { text: error instanceof Error ? error.message : String(error), isError: true };
+      }
+    }
+  };
+}
+
+// src/tools/guidance.ts
+var matching = `Both endpoints use globally unique literal text and a before/after side. A side is an exact character position, never snapped to a line boundary: after "BEGIN" is before that line's line break, so the span would start with it. To select the whole lines between marker lines BEGIN and END, use start {"text": "BEGIN\\n", "side": "after"} and end {"text": "END", "side": "before"}. The selected span is half-open. Matching is case-sensitive, including whitespace and line endings (\\r\\n in CRLF files).`;
+var instructions = "Prefer boundary_edit for replacing or deleting substantial regions when expressing their boundaries is simpler than reproducing their old contents; use ordinary editing for small, exact substitutions. Use one edits array per file: all endpoints resolve against the original content. Supply exactly the replacement wanted, including any whitespace or terminators inside the selected span; context anchors outside that span remain untouched. Use boundary_read when known start/end content identifies the region to inspect, or to validate uncertain boundaries before a substantial boundary_edit; reading first is optional.";
+
+// src/tools/inputs.ts
 var pathSchema = {
   type: "string",
   minLength: 1,
@@ -1037,6 +1113,137 @@ var endpointSchema = {
   additionalProperties: false
 };
 var selectorProperties = { start: endpointSchema, end: endpointSchema };
+
+// src/tools/boundary-edit.ts
+var editSchema = {
+  type: "object",
+  properties: {
+    path: pathSchema,
+    edits: {
+      type: "array",
+      minItems: 1,
+      items: {
+        type: "object",
+        properties: {
+          ...selectorProperties,
+          replacement: {
+            type: "string",
+            description: "Exact replacement; empty deletes. No spaces or line terminators are inferred or preserved inside the selected span, so a replacement for whole lines ends with its own line break."
+          }
+        },
+        required: ["start", "end", "replacement"],
+        additionalProperties: false
+      }
+    }
+  },
+  required: ["path", "edits"],
+  additionalProperties: false
+};
+async function edit(params, context) {
+  let writeStarted = false;
+  let shown = params.path;
+  const locate = async () => {
+    const target = await resolveTarget(params.path, context);
+    shown = target.shown;
+    const denial = await codexWriteDenial(context.meta, target.absolutePath);
+    if (denial) throw new Error(denial);
+    return target.absolutePath;
+  };
+  try {
+    return await withFileQueue(locate, async (absolutePath) => {
+      const current = await readCurrentFile(absolutePath);
+      const { text } = current;
+      const result = replaceRanges(text, params.edits);
+      if (result.errors) {
+        throw new Error(
+          boundedOutput(
+            result.errors.map(({ index, error }) => `Edit ${index + 1}: ${failureReason(text, error)}`).join("\n\n")
+          ).text
+        );
+      }
+      const next = Buffer.from(current.bom + result.text, "utf8");
+      const changed = !current.bytes.equals(next);
+      const output = editReport(shown, text, result, changed);
+      if (changed) {
+        writeStarted = true;
+        await fs2.writeFile(absolutePath, next);
+      }
+      return { text: output, isError: false };
+    });
+  } catch (error) {
+    throw operationError("boundary_edit", shown, error, writeStarted);
+  }
+}
+var boundaryEdit = defineTool(
+  {
+    name: "boundary_edit",
+    title: "Boundary edit",
+    description: `Replace or delete multiple exact content-anchored regions in one existing UTF-8 file. ${matching} Resolve all edits against the same original content and validate the whole batch before writing. Overlapping regions and duplicate insertion points are rejected; shared context anchors are allowed. Replacement is literal: no inferred whitespace or retained terminators, so a replacement for whole lines ends with its own line break, such as "replaced\\n". No preflight or snapshot protection; current interior is overwritten. Validation failures leave the file unchanged, not a rollback promise after I/O failure. Prefer this over ordinary editing when expressing a substantial region's boundaries is simpler than reproducing its old contents. Feedback, including the diff preview, is bounded to 200 lines / 8 KiB.`,
+    inputSchema: editSchema,
+    annotations: {
+      readOnlyHint: false,
+      destructiveHint: true,
+      idempotentHint: false,
+      openWorldHint: false
+    }
+  },
+  edit
+);
+
+// src/feedback/read-report.ts
+function readSection(text, result, index, maxLines, maxBytes) {
+  if (result.error) {
+    const diagnostic = boundaryDiagnostic(text, result.error);
+    const message = clip(diagnostic, Math.min(maxBytes - 64, 2048));
+    return `
+Range ${index + 1} | ERROR
+${message}
+`;
+  }
+  const range = result.range;
+  const selectedText = text.slice(range.from, range.to);
+  const selected = blockStats(selectedText);
+  const header = `
+Range ${index + 1} | ${span(range)} | ${selected.lines} lines, ${selected.bytes} bytes`;
+  const preview = rangePreview(
+    selectedText,
+    maxLines,
+    maxBytes - Buffer.byteLength(`${header} | complete
+
+`)
+  );
+  return `${header} | ${preview.truncated ? "truncated" : "complete"}
+${preview.text}
+`;
+}
+function readReport(path, text, results, maxLines) {
+  const ceiling = 8192;
+  const failedCount = results.filter((result) => result.error).length;
+  let output = `${displayPath(path)} | ${results.length} ranges | read-only${failedCount ? ` | ${failedCount} invalid ranges` : ""}
+`;
+  const sections = results.map(
+    (result, index) => readSection(text, result, index, maxLines, ceiling)
+  );
+  const fits = Buffer.byteLength(output) + sections.reduce((bytes, section) => bytes + Buffer.byteLength(section), 0) <= ceiling;
+  for (const [index, section] of sections.entries()) {
+    const remaining = ceiling - Buffer.byteLength(output) - (fits ? 0 : 128);
+    if (!fits && remaining < 512) {
+      output += `
+[Output ceiling reached; ranges ${index + 1}\u2013${results.length} omitted. Request fewer ranges.]`;
+      break;
+    }
+    const allowance = fits ? remaining : Math.max(512, Math.floor(remaining / (results.length - index)));
+    const result = results[index];
+    if (!result) throw new Error("Missing range result");
+    output += Buffer.byteLength(section) <= allowance ? section : readSection(text, result, index, maxLines, allowance);
+  }
+  return {
+    text: output,
+    failed: failedCount > 0
+  };
+}
+
+// src/tools/boundary-read.ts
 var readSchema = {
   type: "object",
   properties: {
@@ -1062,92 +1269,6 @@ var readSchema = {
   required: ["path", "ranges"],
   additionalProperties: false
 };
-var editSchema = {
-  type: "object",
-  properties: {
-    path: pathSchema,
-    edits: {
-      type: "array",
-      minItems: 1,
-      items: {
-        type: "object",
-        properties: {
-          ...selectorProperties,
-          replacement: {
-            type: "string",
-            description: "Exact replacement; empty deletes. No spaces or line terminators are inferred or preserved inside the selected span, so a replacement for whole lines ends with its own line break."
-          }
-        },
-        required: ["start", "end", "replacement"],
-        additionalProperties: false
-      }
-    }
-  },
-  required: ["path", "edits"],
-  additionalProperties: false
-};
-var matching = `Both endpoints use globally unique literal text and a before/after side. A side is an exact character position, never snapped to a line boundary: after "BEGIN" is before that line's line break, so the span would start with it. To select the whole lines between marker lines BEGIN and END, use start {"text": "BEGIN\\n", "side": "after"} and end {"text": "END", "side": "before"}. The selected span is half-open. Matching is case-sensitive, including whitespace and line endings (\\r\\n in CRLF files).`;
-var instructions = "Prefer boundary_edit for replacing or deleting substantial regions when expressing their boundaries is simpler than reproducing their old contents; use ordinary editing for small, exact substitutions. Use one edits array per file: all endpoints resolve against the original content. Supply exactly the replacement wanted, including any whitespace or terminators inside the selected span; context anchors outside that span remain untouched. Use boundary_read when known start/end content identifies the region to inspect, or to validate uncertain boundaries before a substantial boundary_edit; reading first is optional.";
-function diagnosticError(text, error) {
-  return error instanceof BoundaryError ? new Error(boundaryDiagnostic(text, error), { cause: error }) : error;
-}
-async function resolveTarget(path, context) {
-  const local = expandPath(path);
-  if (isAbsolute2(local)) return { absolutePath: resolve2(local), shown: path };
-  const base = await baseDirectory({
-    sandboxCwd: codexSandboxCwd(context.meta),
-    roots: context.roots
-  });
-  const absolutePath = resolve2(base, local);
-  return { absolutePath, shown: absolutePath };
-}
-async function edit(params, context) {
-  let writeStarted = false;
-  let text = "";
-  let shown = params.path;
-  const locate = async () => {
-    const target = await resolveTarget(params.path, context);
-    shown = target.shown;
-    const denial = await codexWriteDenial(context.meta, target.absolutePath);
-    if (denial) throw new Error(denial);
-    return target.absolutePath;
-  };
-  try {
-    return await withFileQueue(locate, async (absolutePath) => {
-      const current = await readCurrentFile(absolutePath);
-      text = current.text;
-      const result = replaceRanges(text, params.edits);
-      if (result.errors) {
-        throw new Error(
-          boundedOutput(
-            result.errors.map(
-              ({ index, error }) => `Edit ${index + 1}: ${String(diagnosticError(text, error).message)}`
-            ).join("\n\n")
-          ).text
-        );
-      }
-      const next = Buffer.from(current.bom + result.text, "utf8");
-      const changed = !current.bytes.equals(next);
-      const diff = boundedOutput(generateDiffString(text, result.text));
-      const summary = boundedOutput(
-        `${displayPath(shown)} | ${result.entries.length} edits | ${changed ? "changed" : "unchanged"}
-` + result.entries.map(
-          (entry) => `Edit ${entry.index + 1}: ${entry.outcome} | original ${span(entry)} | ${entry.selected.lines} lines, ${entry.selected.bytes} bytes \u2192 ${entry.replacement.lines} lines, ${entry.replacement.bytes} bytes`
-        ).join("\n") + (diff.truncated ? "\n[Diff preview truncated; read the file to inspect the result.]" : "")
-      ).text;
-      const output = boundedOutput(summary + (diff.text ? `
-
-${diff.text}` : "")).text;
-      if (changed) {
-        writeStarted = true;
-        await fs2.writeFile(absolutePath, next);
-      }
-      return { text: output, isError: false };
-    });
-  } catch (error) {
-    throw operationError("boundary_edit", shown, diagnosticError(text, error), writeStarted);
-  }
-}
 async function read(params, context) {
   let shown = params.path;
   const locate = async () => {
@@ -1158,67 +1279,28 @@ async function read(params, context) {
   try {
     const report = await withFileQueue(locate, async (absolutePath) => {
       const { text } = await readCurrentFile(absolutePath);
-      return readFeedback(shown, text, resolveRanges(text, params.ranges), params.maxLines);
+      return readReport(shown, text, resolveRanges(text, params.ranges), params.maxLines);
     });
     return { text: report.text, isError: report.failed };
   } catch (error) {
     throw operationError("boundary_read", shown, error, false);
   }
 }
-function tool(definition, execute) {
-  return {
-    ...definition,
-    async run(input, context) {
-      const problems = validate(definition.inputSchema, input);
-      if (problems.length) {
-        return {
-          text: boundedOutput(
-            `Invalid arguments for ${definition.name}. No changes were made.
-${problems.map((problem) => `- ${problem}`).join("\n")}`
-          ).text,
-          isError: true
-        };
-      }
-      try {
-        return await execute(input, context);
-      } catch (error) {
-        return { text: error instanceof Error ? error.message : String(error), isError: true };
-      }
+var boundaryRead = defineTool(
+  {
+    name: "boundary_read",
+    title: "Boundary read",
+    description: `Read multiple content-anchored ranges in one existing UTF-8 file without modifying it. ${matching} Returns actual content, exact line:column spans and sizes per range. maxLines is output-only: default 40 content lines per range, a positive integer budget, or all. Larger ranges show beginning/end excerpts with omission markers; the entire response is capped at 8 KiB, including long lines and multiple ranges. Reports each range's success or diagnostic within that ceiling. Stateless: no snapshots, selection IDs or reservations; editing re-resolves current content. It can validate uncertain boundaries before a substantial boundary_edit; reading first is optional.`,
+    inputSchema: readSchema,
+    annotations: {
+      readOnlyHint: true,
+      destructiveHint: false,
+      idempotentHint: true,
+      openWorldHint: false
     }
-  };
-}
-var tools = [
-  tool(
-    {
-      name: "boundary_edit",
-      title: "Boundary edit",
-      description: `Replace or delete multiple exact content-anchored regions in one existing UTF-8 file. ${matching} Resolve all edits against the same original content and validate the whole batch before writing. Overlapping regions and duplicate insertion points are rejected; shared context anchors are allowed. Replacement is literal: no inferred whitespace or retained terminators, so a replacement for whole lines ends with its own line break, such as "replaced\\n". No preflight or snapshot protection; current interior is overwritten. Validation failures leave the file unchanged, not a rollback promise after I/O failure. Prefer this over ordinary editing when expressing a substantial region's boundaries is simpler than reproducing its old contents. Feedback, including the diff preview, is bounded to 200 lines / 8 KiB.`,
-      inputSchema: editSchema,
-      annotations: {
-        readOnlyHint: false,
-        destructiveHint: true,
-        idempotentHint: false,
-        openWorldHint: false
-      }
-    },
-    edit
-  ),
-  tool(
-    {
-      name: "boundary_read",
-      title: "Boundary read",
-      description: `Read multiple content-anchored ranges in one existing UTF-8 file without modifying it. ${matching} Returns actual content, exact line:column spans and sizes per range. maxLines is output-only: default 40 content lines per range, a positive integer budget, or all. Larger ranges show beginning/end excerpts with omission markers; the entire response is capped at 8 KiB, including long lines and multiple ranges. Reports each range's success or diagnostic within that ceiling. Stateless: no snapshots, selection IDs or reservations; editing re-resolves current content. It can validate uncertain boundaries before a substantial boundary_edit; reading first is optional.`,
-      inputSchema: readSchema,
-      annotations: {
-        readOnlyHint: true,
-        destructiveHint: false,
-        idempotentHint: true,
-        openWorldHint: false
-      }
-    },
-    read
-  )
-];
+  },
+  read
+);
 
 // src/main.ts
 await serve(
@@ -1227,7 +1309,7 @@ await serve(
     version,
     instructions,
     experimental: codexCapabilities,
-    tools
+    tools: [boundaryEdit, boundaryRead]
   },
   process.stdin,
   process.stdout

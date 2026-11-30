@@ -1,7 +1,9 @@
 import { version } from "../package.json";
 import { codexCapabilities } from "./host/codex.js";
 import { serve } from "./mcp/server.js";
-import { instructions, tools } from "./tools/tools.js";
+import { boundaryEdit } from "./tools/boundary-edit.js";
+import { boundaryRead } from "./tools/boundary-read.js";
+import { instructions } from "./tools/guidance.js";
 
 await serve(
   {
@@ -9,7 +11,7 @@ await serve(
     version,
     instructions,
     experimental: codexCapabilities,
-    tools,
+    tools: [boundaryEdit, boundaryRead],
   },
   process.stdin,
   process.stdout,

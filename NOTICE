@@ -10,7 +10,7 @@ Copyright (C) Josua Müller and licensed under AGPL-3.0-only.
 Third-party material
 ====================
 
-src/feedback/diff.ts and the head truncation in src/feedback/feedback.ts are adapted from the Pi
+src/feedback/diff.ts and the head truncation in src/feedback/limits.ts are adapted from the Pi
 coding agent (https://github.com/earendil-works/pi), and the committed bundle
 server/boundary-edit.mjs contains them:
 

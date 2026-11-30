@@ -3,12 +3,12 @@ export interface Endpoint {
   side: "before" | "after";
 }
 
-interface RangeSelectors {
+export interface RangeSelectors {
   start: Endpoint;
   end: Endpoint;
 }
 
-interface RangeReplacement extends RangeSelectors {
+export interface RangeReplacement extends RangeSelectors {
   replacement: string;
 }
 
@@ -126,8 +126,12 @@ export function resolveRange(text: string, { start, end }: RangeSelectors) {
   return { from, to, start: location(text, from), end: location(text, to) };
 }
 
+export type RangeResult =
+  | { range: ReturnType<typeof resolveRange>; error?: undefined }
+  | { range?: undefined; error: BoundaryError };
+
 /** Resolve each selector independently so one bad range does not hide the others. */
-export function resolveRanges(text: string, ranges: RangeSelectors[]) {
+export function resolveRanges(text: string, ranges: RangeSelectors[]): RangeResult[] {
   return ranges.map((selectors) => {
     try {
       return { range: resolveRange(text, selectors) };
@@ -138,10 +142,51 @@ export function resolveRanges(text: string, ranges: RangeSelectors[]) {
   });
 }
 
+interface EditError {
+  index: number;
+  error: Error;
+}
+
+interface Region {
+  index: number;
+  from: number;
+  to: number;
+}
+
+function overlapErrors(sorted: Region[]) {
+  const errors: EditError[] = [];
+  let previous: Region | undefined;
+  let insertion: Region | undefined;
+  for (const region of sorted) {
+    // Adjacent regions and insertions at edges are independent. Duplicate
+    // insertion points are rejected rather than imposing an array-order policy.
+    const inserts = region.from === region.to;
+    let conflict: Region | undefined;
+    if (inserts && insertion?.from === region.from) conflict = insertion;
+    else if (previous && region.from < previous.to) conflict = previous;
+    if (conflict) {
+      errors.push({
+        index: region.index,
+        error: new Error(
+          `Replacement region overlaps edit ${conflict.index + 1}. Merge the edits or choose disjoint regions; shared context anchors are allowed.`,
+        ),
+      });
+    }
+    if (inserts) insertion = region;
+    if (!previous || region.to > previous.to) previous = region;
+  }
+  return errors;
+}
+
+function outcome(selected: string, replacement: string) {
+  if (selected === replacement) return "unchanged";
+  return replacement === "" ? "deleted" : "replaced";
+}
+
 /** Validate the entire original-file batch before building the replacement text. */
 export function replaceRanges(text: string, edits: RangeReplacement[]) {
   const resolved = resolveRanges(text, edits);
-  const errors: { index: number; error: Error }[] = [];
+  const errors: EditError[] = [];
   const entries = resolved.flatMap((result, index) => {
     const edit = edits[index];
     if (!edit) throw new Error("Missing edit");
@@ -157,28 +202,7 @@ export function replaceRanges(text: string, edits: RangeReplacement[]) {
     return result.range ? [{ index, ...result.range, inserted: edit.replacement }] : [];
   });
   const sorted = [...entries].sort((a, b) => a.from - b.from || a.to - b.to);
-  let previous: (typeof sorted)[number] | undefined;
-  let insertion: (typeof sorted)[number] | undefined;
-  for (const entry of sorted) {
-    // Adjacent regions and insertions at edges are independent. Duplicate
-    // insertion points are rejected rather than imposing an array-order policy.
-    const conflict =
-      entry.from === entry.to && insertion?.from === entry.from
-        ? insertion
-        : previous && entry.from < previous.to
-          ? previous
-          : undefined;
-    if (conflict) {
-      errors.push({
-        index: entry.index,
-        error: new Error(
-          `Replacement region overlaps edit ${conflict.index + 1}. Merge the edits or choose disjoint regions; shared context anchors are allowed.`,
-        ),
-      });
-    }
-    if (entry.from === entry.to) insertion = entry;
-    if (!previous || entry.to > previous.to) previous = entry;
-  }
+  errors.push(...overlapErrors(sorted));
   if (errors.length) return { errors };
 
   let cursor = 0;
@@ -190,16 +214,14 @@ export function replaceRanges(text: string, edits: RangeReplacement[]) {
   parts.push(text.slice(cursor));
   return {
     text: parts.join(""),
-    entries: entries.map(({ inserted, ...entry }) => ({
-      ...entry,
-      selected: blockStats(text.slice(entry.from, entry.to)),
-      replacement: blockStats(inserted),
-      outcome:
-        text.slice(entry.from, entry.to) === inserted
-          ? ("unchanged" as const)
-          : inserted === ""
-            ? ("deleted" as const)
-            : ("replaced" as const),
-    })),
+    entries: entries.map(({ inserted, ...entry }) => {
+      const selected = text.slice(entry.from, entry.to);
+      return {
+        ...entry,
+        selected: blockStats(selected),
+        replacement: blockStats(inserted),
+        outcome: outcome(selected, inserted),
+      };
+    }),
   };
 }

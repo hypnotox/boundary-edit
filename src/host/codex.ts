@@ -51,19 +51,8 @@ function covers(directory: string, target: string) {
   );
 }
 
-/**
- * Why Codex's permission profile forbids writing `path`, or undefined when the
- * write may proceed. Only a `restricted` file-system policy limits writes; the
- * most specific entry covering the target decides. This honors the operator's
- * chosen mode. It is not a security boundary: the server is not sandboxed.
- */
-export async function codexWriteDenial(meta: unknown, path: string) {
-  const fileSystem = record(record(sandboxState(meta)?.permissionProfile)?.file_system);
-  if (fileSystem?.type !== "restricted") return undefined;
-  const entries = Array.isArray(fileSystem.entries)
-    ? (fileSystem.entries as PermissionEntry[])
-    : [];
-  const target = await canonicalPath(path);
+/** The most specific entry covering `target`; on a tie, the one without write access. */
+async function decisiveEntry(entries: PermissionEntry[], target: string) {
   let decisive: { directory: string; access: string } | undefined;
   for (const entry of entries) {
     const raw = record(entry) ? entryPath(entry, target) : undefined;
@@ -71,15 +60,26 @@ export async function codexWriteDenial(meta: unknown, path: string) {
     const directory = await canonicalPath(raw);
     if (!covers(directory, target)) continue;
     const access = typeof entry.access === "string" ? entry.access : "none";
-    // Longer paths are more specific. On a tie, the entry without write access wins.
-    if (
-      !decisive ||
-      directory.length > decisive.directory.length ||
-      (directory.length === decisive.directory.length && access !== "write")
-    ) {
-      decisive = { directory, access };
-    }
+    // Covering directories contain each other, so the longer path is more specific.
+    const margin = decisive ? directory.length - decisive.directory.length : 1;
+    if (margin > 0 || (margin === 0 && access !== "write")) decisive = { directory, access };
   }
+  return decisive;
+}
+
+/**
+ * Why Codex's permission profile forbids writing `path`, or undefined when the
+ * write may proceed. Only a `restricted` file-system policy limits writes. This
+ * honors the operator's chosen mode. It is not a security boundary: the server
+ * is not sandboxed.
+ */
+export async function codexWriteDenial(meta: unknown, path: string) {
+  const fileSystem = record(record(sandboxState(meta)?.permissionProfile)?.file_system);
+  if (fileSystem?.type !== "restricted") return undefined;
+  const entries = Array.isArray(fileSystem.entries)
+    ? (fileSystem.entries as PermissionEntry[])
+    : [];
+  const decisive = await decisiveEntry(entries, await canonicalPath(path));
   if (decisive?.access === "write") return undefined;
   return `Codex's permission profile for this session does not allow writing here${decisive ? ` (${decisive.access} access under ${JSON.stringify(decisive.directory)})` : ""}. Change the session's sandbox mode to edit this file.`;
 }

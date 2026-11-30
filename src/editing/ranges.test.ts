@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   BoundaryError,
+  blockStats,
   type Endpoint,
   replaceRanges,
   resolveRange,
@@ -201,5 +202,19 @@ describe("original-file batching", () => {
       "resolved",
       "missing",
     ]);
+  });
+});
+
+describe("block statistics", () => {
+  it.each([
+    ["", 0, 0],
+    ["\n", 1, 1],
+    ["a\n", 1, 2],
+    ["a\n\n", 2, 3],
+    ["a", 1, 1],
+    ["新\r\n🙂", 2, 9],
+    ["a\rb", 1, 3],
+  ])("counts %j", (text, lines, bytes) => {
+    expect(blockStats(text as string)).toEqual({ lines, bytes });
   });
 });

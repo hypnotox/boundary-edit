@@ -15,13 +15,19 @@ The plugin's behavior lives in TypeScript under `src/` and reaches every harness
 
 ## Structure
 
-Dependencies point inward toward a pure core. `editing/ranges.ts` resolves anchors and applies a batch to text, and `feedback/feedback.ts` produces the bounded text a model sees; both came unchanged in behavior from the Pi extension and know nothing about files, harnesses, or MCP. `tools/tools.ts` owns the two tool definitions and their execution on real files, using `host/files.ts` (paths, strict UTF-8 reading, the per-file queue), `host/workspace.ts` (the base directory for a relative path), `host/codex.ts` (Codex's call metadata), `tools/schema.ts` (input validation), and `feedback/diff.ts`. `mcp/server.ts` is the protocol and knows nothing about boundary editing. `main.ts` connects the two.
+Each folder under `src/` is one layer, and `biome.json` rejects an import that crosses them in the wrong direction:
 
-The seam between protocol and tools is the per-call context: the request's `_meta` and a function that asks the client for its roots. Keep editing policy out of `mcp/server.ts` and transport state out of `tools/tools.ts`.
+- `editing/` resolves anchors and applies a batch to text. It depends on nothing else.
+- `feedback/` produces the bounded text a model sees. It depends only on `editing/`. Both came unchanged in behavior from the Pi extension and know nothing about files, harnesses, or MCP.
+- `host/` reaches the machine and the session: paths, strict UTF-8 reading, the per-file queue, the base directory for a relative path, and Codex's call metadata.
+- `tools/` owns the two tool definitions, their input validation, and their execution on real files, using the three layers above.
+- `mcp/` is the protocol and knows nothing about boundary editing.
 
-What a model is told about the tools lives in `tools/tools.ts` as well: the tool descriptions, the schema descriptions, and the server's `instructions`. MCP has no other channel for usage guidance, and whether a harness shows `instructions` to the model is not established, so anything a model must know belongs in the tool and schema descriptions. Models were observed in two harnesses anchoring on a marker line without its line break, which joined lines in the edit; the tool descriptions carry a worked whole-line example for that reason. In a small check with the example in place (two scenarios, one run each), every edit came out right in OpenCode and omp, but in one scenario the model in omp still left the line break out of the anchor and compensated in the replacement.
+`main.ts` connects `tools/` and `mcp/`, which otherwise share only the contract in `tool.ts`. Its per-call context is the seam between them: the request's `_meta` and a function that asks the client for its roots. Keep editing policy out of `mcp/` and transport state out of `tools/`.
 
-Each input rule is stated once, in the JSON Schema objects in `tools/tools.ts`. The client receives those objects, and `tools/schema.ts` validates arguments against the same objects, so a new rule needs a schema keyword that `tools/schema.ts` supports rather than a second check in code.
+What a model is told about the tools lives in `tools/` as well: the tool descriptions, the schema descriptions, and the server's `instructions`. MCP has no other channel for usage guidance, and whether a harness shows `instructions` to the model is not established, so anything a model must know belongs in the tool and schema descriptions. Models were observed in two harnesses anchoring on a marker line without its line break, which joined lines in the edit; the tool descriptions carry a worked whole-line example for that reason. In a small check with the example in place (two scenarios, one run each), every edit came out right in OpenCode and omp, but in one scenario the model in omp still left the line break out of the anchor and compensated in the replacement.
+
+Each input rule is stated once, in the JSON Schema objects beside the tools. The client receives those objects, and `schema.ts` validates arguments against the same objects, so a new rule needs a schema keyword that `schema.ts` supports rather than a second check in code.
 
 ## Per-call resolution
 
@@ -39,7 +45,7 @@ The server declares both `codex/sandbox-state` and `codex/sandbox-state-meta` as
 
 ## Protocol
 
-`mcp/server.ts` supports the protocol versions it lists and offers the newest to a client that asks for anything else. Earlier revisions are left out because they require JSON-RPC batches. Input is split at line feeds only and replies escape U+2028 and U+2029: JSON carries those unescaped inside strings, and Node's `readline`, which splits on them, turned one request into two unparseable fragments. Every request it does not implement gets a JSON-RPC "method not found" error; clients that probe newer methods depend on that to fall back. Notifications other than the roots change are ignored, including cancellation: a started call runs to completion.
+`mcp/` supports the protocol versions it lists and offers the newest to a client that asks for anything else. Earlier revisions are left out because they require JSON-RPC batches. Input is split at line feeds only and replies escape U+2028 and U+2029: JSON carries those unescaped inside strings, and Node's `readline`, which splits on them, turned one request into two unparseable fragments. Every request it does not implement gets a JSON-RPC "method not found" error; clients that probe newer methods depend on that to fall back. Notifications other than the roots change are ignored, including cancellation: a started call runs to completion.
 
 Failures of a tool are results with `isError: true`. Only an unknown tool name is a protocol error.
 
@@ -47,6 +53,6 @@ Failures of a tool are results with `isError: true`. Only an unknown tool name i
 
 `npm run bundle` writes the bundle with esbuild; `npm run bundle:check`, part of `npm run check`, rebuilds in memory and fails on any difference. Commit the bundle with the source change that altered it. `diff` and `esbuild` are pinned, for the reason in the decision record; bump them deliberately and rebuild. The bundle embeds the paths of bundled modules as comments, so build from a plain `npm install`: a symlinked or pnpm-style `node_modules` produces different bytes. The bundle targets Node 20, the user requirement in the README, and `@types/node` is held at that major version so that a newer API fails to type-check. vitest declares an optional peer range that excludes it, which is why `package.json` overrides it; without the override a fresh `npm install` fails. The bundle script itself is TypeScript run directly by Node, which needs Node 22.18 or newer.
 
-`tests/server.test.ts` runs the committed bundle as a child process, so it tests what harnesses run and fails on a stale bundle only through the separate freshness check. `BOUNDARY_EDIT_NODE` names the Node binary it starts; CI sets it to Node 20 because vitest itself needs a newer one. Unit tests beside the sources cover the core and the tool layer directly.
+`tests/server.test.ts` runs the committed bundle as a child process, so it tests what harnesses run and fails on a stale bundle only through the separate freshness check. `BOUNDARY_EDIT_NODE` names the Node binary it starts; CI sets it to Node 20 because vitest itself needs a newer one. Unit tests beside the sources cover the layers directly; those in `tools/` run the tools against real files.
 
 Third-party code in the bundle is listed with its license in `NOTICE`; update it when a bundled dependency is added.

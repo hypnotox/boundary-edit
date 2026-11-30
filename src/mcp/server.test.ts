@@ -1,7 +1,8 @@
 import { PassThrough } from "node:stream";
 import { pathToFileURL } from "node:url";
 import { afterEach, describe, expect, it } from "vitest";
-import { type CallInfo, type ServedTool, serve } from "./server.js";
+import type { CallContext, Tool } from "../tool.js";
+import { serve } from "./server.js";
 
 interface Reply {
   id?: string | number | null;
@@ -11,7 +12,7 @@ interface Reply {
 }
 
 /** A client on in-memory streams, so timing and malformed input are controllable. */
-function connect(run: ServedTool["run"], rootsTimeoutMs = 40) {
+function connect(run: Tool["run"], rootsTimeoutMs = 40) {
   const input = new PassThrough();
   const output = new PassThrough();
   const received: Reply[] = [];
@@ -28,7 +29,7 @@ function connect(run: ServedTool["run"], rootsTimeoutMs = 40) {
       else received.push(reply);
     }
   });
-  const tool: ServedTool = {
+  const tool: Tool = {
     name: "probe",
     title: "Probe",
     description: "Test tool.",
@@ -75,8 +76,8 @@ function connect(run: ServedTool["run"], rootsTimeoutMs = 40) {
   return client;
 }
 
-const echo: ServedTool["run"] = async (input) => ({ text: JSON.stringify(input), isError: false });
-const rootsOf: ServedTool["run"] = async (_input, call: CallInfo) => ({
+const echo: Tool["run"] = async (input) => ({ text: JSON.stringify(input), isError: false });
+const rootsOf: Tool["run"] = async (_input, call: CallContext) => ({
   text: JSON.stringify((await call.roots()) ?? null),
   isError: false,
 });
