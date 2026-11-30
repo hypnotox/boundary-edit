@@ -189,6 +189,24 @@ describe("MCP stdio server", () => {
     expect(JSON.parse(text(await client.next()))).toEqual([here]);
   });
 
+  it("does not ask a client that is gone", async () => {
+    let release = () => {};
+    const closed = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const client = start(async (input, call) => {
+      await closed;
+      return rootsOf(input, call);
+    }, 60_000);
+    await client.initialize(true);
+    client.call(1);
+    client.end();
+    // The call reaches for the roots only after the input has ended.
+    setTimeout(release, 20);
+    expect(text(await client.next())).toBe("null");
+    await client.done;
+  });
+
   it("finishes a call that is waiting for roots when the input closes", async () => {
     const client = start(rootsOf, 60_000);
     await client.initialize(true);

@@ -43,7 +43,7 @@ class Client {
   private nextId = 0;
   readonly exited: Promise<number | null>;
 
-  constructor(cwd: string, roots?: string[]) {
+  constructor(cwd: string, roots?: string[], { answersRoots = true } = {}) {
     this.roots = roots;
     this.child = spawn(node, [bundle], { cwd });
     this.exited = new Promise((done) => this.child.on("exit", done));
@@ -51,7 +51,7 @@ class Client {
       const message = JSON.parse(line);
       if (message.method) {
         this.requests.push(message.method);
-        if (message.method === "roots/list") {
+        if (message.method === "roots/list" && answersRoots) {
           this.write({
             id: message.id,
             result: {
@@ -108,8 +108,8 @@ describe("bundled MCP server over stdio", () => {
   let directory: string;
   let path: string;
   const clients: Client[] = [];
-  const start = (cwd: string, roots?: string[]) => {
-    const client = new Client(cwd, roots);
+  const start = (...options: ConstructorParameters<typeof Client>) => {
+    const client = new Client(...options);
     clients.push(client);
     return client;
   };
@@ -236,6 +236,22 @@ describe("bundled MCP server over stdio", () => {
       meta([root, { path: { type: "path", path: directory }, access: "write" }]),
     );
     expect(allowed.isError).toBe(false);
+    expect(await fs.readFile(path, "utf8")).toBe("prefix\nnew\nsuffix\n");
+  });
+
+  it("finishes calls queued behind one that waits for roots when its input closes", async () => {
+    // The client never answers roots/list, and leaves with calls in the queue.
+    const client = start(repository, [directory], { answersRoots: false });
+    await client.initialize();
+    const relative = { path: "target.txt", edits: [{ ...selectors, replacement: "unused" }] };
+    void client.call("boundary_edit", relative);
+    void client.call("boundary_edit", relative);
+    const edited = client.call("boundary_edit", {
+      path,
+      edits: [{ ...selectors, replacement: "new" }],
+    });
+    expect(await client.close()).toBe(0);
+    expect((await edited).isError).toBe(false);
     expect(await fs.readFile(path, "utf8")).toBe("prefix\nnew\nsuffix\n");
   });
 

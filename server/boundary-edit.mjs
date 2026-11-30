@@ -132,6 +132,7 @@ function clientRoots({ request, timeoutMs }) {
   const pending = /* @__PURE__ */ new Map();
   let nextId = 0;
   let current;
+  let closed = false;
   const ask = () => new Promise((resolve3) => {
     const id = `roots-${++nextId}`;
     const timer = setTimeout(() => settle(id, void 0), timeoutMs);
@@ -153,6 +154,7 @@ function clientRoots({ request, timeoutMs }) {
      * request that failed or timed out is not remembered, so the next call asks again.
      */
     async list() {
+      if (closed) return void 0;
       current ??= ask();
       const asked = current;
       const listed = await asked;
@@ -165,8 +167,9 @@ function clientRoots({ request, timeoutMs }) {
     forget() {
       current = void 0;
     },
-    /** The client is gone: stop waiting for its answers so started calls can finish. */
+    /** The client is gone: stop waiting for answers, and ask no more, so started calls can finish. */
     close() {
+      closed = true;
       for (const id of [...pending.keys()]) settle(id, void 0);
     }
   };
