@@ -482,14 +482,14 @@ function clip(text, maxBytes) {
 function displayPath(path) {
   return clip(JSON.stringify(path), 512);
 }
-function boundedOutput(text) {
+function boundedOutput(text, limits = previewLimits) {
   let clipped = false;
   const lines = text.split("\n").map((line) => {
     const next = clip(line, 2048);
     clipped ||= next !== line;
     return next;
   });
-  const output = truncateHead(lines.join("\n"), previewLimits);
+  const output = truncateHead(lines.join("\n"), limits);
   const truncated = clipped || output.truncated;
   return {
     text: output.content + (truncated ? "\n[Output truncated; read the file to inspect the rest.]" : ""),
@@ -982,17 +982,49 @@ function span(range) {
 }
 
 // src/feedback/edit-report.ts
+function size(text) {
+  return {
+    maxLines: text ? text.split("\n").length : 0,
+    maxBytes: Buffer.byteLength(text, "utf8")
+  };
+}
+function minus(limits, used) {
+  return {
+    maxLines: limits.maxLines - used.maxLines,
+    maxBytes: limits.maxBytes - used.maxBytes
+  };
+}
+function share(available, other) {
+  const rest = minus(available, other);
+  return {
+    maxLines: Math.max(Math.floor(available.maxLines / 2), rest.maxLines),
+    maxBytes: Math.max(Math.floor(available.maxBytes / 2), rest.maxBytes)
+  };
+}
+var noticeSpace = { maxLines: 5, maxBytes: 256 };
 function editReport(path, text, result, changed) {
-  const diff = boundedOutput(generateDiffString(text, result.text, result.entries));
-  const summary = boundedOutput(
-    `${displayPath(path)} | ${result.entries.length} edits | ${changed ? "changed" : "unchanged"}
-` + result.entries.map(
-      (entry) => `Edit ${entry.index + 1}: ${entry.outcome} | original ${span(entry)} | ${entry.selected.lines} lines, ${entry.selected.bytes} bytes \u2192 ${entry.replacement.lines} lines, ${entry.replacement.bytes} bytes`
-    ).join("\n") + (diff.truncated ? "\n[Diff preview truncated; read the file to inspect the result.]" : "")
-  ).text;
-  return boundedOutput(summary + (diff.text ? `
+  const { entries } = result;
+  const header = `${displayPath(path)} | ${entries.length} edits | ${changed ? "changed" : "unchanged"}`;
+  const outcomes = entries.map(
+    (entry) => `Edit ${entry.index + 1}: ${entry.outcome} | original ${span(entry)} | ${entry.selected.lines} lines, ${entry.selected.bytes} bytes \u2192 ${entry.replacement.lines} lines, ${entry.replacement.bytes} bytes`
+  ).join("\n");
+  const diff = generateDiffString(text, result.text, entries);
+  const complete = boundedOutput(`${header}
+${outcomes}${diff ? `
 
-${diff.text}` : "")).text;
+${diff}` : ""}`);
+  if (!complete.truncated) return complete.text;
+  const available = minus(minus(previewLimits, size(header)), noticeSpace);
+  const shown = truncateHead(outcomes, share(available, size(diff))).content;
+  const omitted = entries.length - size(shown).maxLines;
+  const preview = boundedOutput(diff, minus(available, size(shown)));
+  const lines = [header, shown];
+  if (omitted) lines.push(`[${omitted} more edit outcomes omitted.]`);
+  if (preview.truncated) {
+    lines.push("[Diff preview truncated; read the file to inspect the result.]");
+  }
+  if (preview.text) lines.push("", preview.text);
+  return lines.join("\n");
 }
 
 // src/host/file-queue.ts

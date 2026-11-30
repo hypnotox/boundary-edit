@@ -1,12 +1,17 @@
+export interface Limits {
+  maxLines: number;
+  maxBytes: number;
+}
+
 // Reserve room for operation summaries and notices within 200 lines / 8 KiB.
-const previewLimits = { maxLines: 190, maxBytes: 6 * 1024 };
+export const previewLimits: Limits = { maxLines: 190, maxBytes: 6 * 1024 };
 
 /**
  * Keep whole leading lines within both limits. A first line that alone exceeds
  * the byte limit yields no content. Semantics follow Pi's `truncateHead` (MIT);
  * see NOTICE.
  */
-function truncateHead(content: string, limits: { maxLines: number; maxBytes: number }) {
+export function truncateHead(content: string, limits: Limits) {
   const lines = content.length ? content.split("\n") : [];
   if (content.endsWith("\n")) lines.pop();
   if (lines.length <= limits.maxLines && Buffer.byteLength(content, "utf8") <= limits.maxBytes) {
@@ -41,14 +46,14 @@ export function displayPath(path: string) {
   return clip(JSON.stringify(path), 512);
 }
 
-export function boundedOutput(text: string) {
+export function boundedOutput(text: string, limits = previewLimits) {
   let clipped = false;
   const lines = text.split("\n").map((line) => {
     const next = clip(line, 2048);
     clipped ||= next !== line;
     return next;
   });
-  const output = truncateHead(lines.join("\n"), previewLimits);
+  const output = truncateHead(lines.join("\n"), limits);
   const truncated = clipped || output.truncated;
   return {
     text:
