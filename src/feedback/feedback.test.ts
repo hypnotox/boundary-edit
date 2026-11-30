@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
+import { BoundaryError, blockStats, resolveRanges } from "../editing/ranges.js";
 import { boundaryDiagnostic, operationError, rangePreview, readFeedback } from "./feedback.js";
-import { BoundaryError, blockStats, resolveRanges } from "./replace-range.js";
 
 const range = (start = "START", end = "END") => ({
   start: { text: start, side: "before" as const },

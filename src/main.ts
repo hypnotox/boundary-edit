@@ -1,7 +1,7 @@
 import { version } from "../package.json";
-import { codexCapabilities } from "./codex.js";
-import { serve } from "./mcp.js";
-import { instructions, tools } from "./tools.js";
+import { codexCapabilities } from "./host/codex.js";
+import { serve } from "./mcp/server.js";
+import { instructions, tools } from "./tools/tools.js";
 
 await serve(
   {

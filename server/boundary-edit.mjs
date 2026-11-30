@@ -4,12 +4,12 @@
 // package.json
 var version = "0.1.1";
 
-// src/codex.ts
+// src/host/codex.ts
 import { tmpdir } from "node:os";
 import { isAbsolute, parse, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 
-// src/files.ts
+// src/host/files.ts
 import { promises as fs } from "node:fs";
 import { homedir } from "node:os";
 import { resolve } from "node:path";
@@ -56,7 +56,7 @@ function withFileQueue(locate, operation) {
   return admitted.then(({ result }) => result);
 }
 
-// src/codex.ts
+// src/host/codex.ts
 var codexCapabilities = { "codex/sandbox-state": {}, "codex/sandbox-state-meta": {} };
 function record(value) {
   return value && typeof value === "object" && !Array.isArray(value) ? value : void 0;
@@ -107,7 +107,7 @@ async function codexWriteDenial(meta, path) {
   return `Codex's permission profile for this session does not allow writing here${decisive ? ` (${decisive.access} access under ${JSON.stringify(decisive.directory)})` : ""}. Change the session's sandbox mode to edit this file.`;
 }
 
-// src/mcp.ts
+// src/mcp/server.ts
 import { fileURLToPath as fileURLToPath2 } from "node:url";
 var protocolVersions = ["2025-11-25", "2025-06-18"];
 var methodNotFound = -32601;
@@ -252,9 +252,159 @@ function serve(options, input, output) {
   });
 }
 
-// src/tools.ts
+// src/tools/tools.ts
 import { promises as fs2 } from "node:fs";
 import { isAbsolute as isAbsolute2, resolve as resolve2 } from "node:path";
+
+// src/editing/ranges.ts
+var BoundaryError = class extends Error {
+  selector;
+  kind;
+  anchor;
+  matchCount;
+  countExact;
+  candidates;
+  startAt;
+  constructor(failure) {
+    super(`${failure.selector} selector: ${failure.kind}`);
+    this.selector = failure.selector;
+    this.kind = failure.kind;
+    this.anchor = failure.anchor;
+    this.matchCount = failure.matchCount ?? 0;
+    this.countExact = failure.countExact ?? true;
+    this.candidates = failure.candidates ?? [];
+    this.startAt = failure.startAt;
+  }
+};
+function* occurrences(text, anchor) {
+  for (let at = text.indexOf(anchor); at !== -1; at = text.indexOf(anchor, at + 1)) yield at;
+}
+function lineNumber(text, offset) {
+  let line = 1;
+  for (const at of occurrences(text, "\n")) {
+    if (at >= offset) break;
+    line++;
+  }
+  return line;
+}
+function location(text, at) {
+  const from = at === 0 ? 0 : text.lastIndexOf("\n", at - 1) + 1;
+  return {
+    line: lineNumber(text, at),
+    column: [...text.slice(from, at)].length + 1,
+    offset: at - from
+  };
+}
+function blockStats(text) {
+  return {
+    lines: text.length ? lineNumber(text, text.length) - Number(text.endsWith("\n")) : 0,
+    bytes: Buffer.byteLength(text, "utf8")
+  };
+}
+function resolveEndpoint(text, endpoint, selector, startAt) {
+  const anchor = endpoint.text;
+  if (!anchor.length) throw new BoundaryError({ selector, kind: "empty", anchor, startAt });
+  if (Buffer.from(anchor, "utf8").toString("utf8") !== anchor) {
+    throw new BoundaryError({ selector, kind: "invalid UTF-8", anchor, startAt });
+  }
+  const candidates = [];
+  let count = 0;
+  for (const at2 of occurrences(text, anchor)) {
+    count++;
+    if (candidates.length < 5) candidates.push({ at: at2 });
+    else break;
+  }
+  const at = candidates[0]?.at;
+  if (at === void 0) throw new BoundaryError({ selector, kind: "missing", anchor, startAt });
+  if (count > 1) {
+    throw new BoundaryError({
+      selector,
+      kind: "ambiguous",
+      anchor,
+      matchCount: count,
+      countExact: count <= 5,
+      candidates,
+      startAt
+    });
+  }
+  return at + (endpoint.side === "after" ? anchor.length : 0);
+}
+function resolveRange(text, { start, end }) {
+  const from = resolveEndpoint(text, start, "start");
+  const to = resolveEndpoint(text, end, "end", from);
+  if (to < from) {
+    throw new BoundaryError({
+      selector: "end",
+      kind: "reversed",
+      anchor: end.text,
+      matchCount: 1,
+      candidates: [{ at: to - (end.side === "after" ? end.text.length : 0) }],
+      startAt: from
+    });
+  }
+  return { from, to, start: location(text, from), end: location(text, to) };
+}
+function resolveRanges(text, ranges) {
+  return ranges.map((selectors) => {
+    try {
+      return { range: resolveRange(text, selectors) };
+    } catch (error) {
+      if (!(error instanceof BoundaryError)) throw error;
+      return { error };
+    }
+  });
+}
+function replaceRanges(text, edits) {
+  const resolved = resolveRanges(text, edits);
+  const errors = [];
+  const entries = resolved.flatMap((result, index) => {
+    const edit2 = edits[index];
+    if (!edit2) throw new Error("Missing edit");
+    if (result.error) errors.push({ index, error: result.error });
+    if (Buffer.from(edit2.replacement, "utf8").toString("utf8") !== edit2.replacement) {
+      errors.push({
+        index,
+        error: new Error(
+          "Replacement must be losslessly representable as UTF-8 (no unpaired surrogates)."
+        )
+      });
+    }
+    return result.range ? [{ index, ...result.range, inserted: edit2.replacement }] : [];
+  });
+  const sorted = [...entries].sort((a, b) => a.from - b.from || a.to - b.to);
+  let previous;
+  let insertion;
+  for (const entry of sorted) {
+    const conflict = entry.from === entry.to && insertion?.from === entry.from ? insertion : previous && entry.from < previous.to ? previous : void 0;
+    if (conflict) {
+      errors.push({
+        index: entry.index,
+        error: new Error(
+          `Replacement region overlaps edit ${conflict.index + 1}. Merge the edits or choose disjoint regions; shared context anchors are allowed.`
+        )
+      });
+    }
+    if (entry.from === entry.to) insertion = entry;
+    if (!previous || entry.to > previous.to) previous = entry;
+  }
+  if (errors.length) return { errors };
+  let cursor = 0;
+  const parts = [];
+  for (const entry of sorted) {
+    parts.push(text.slice(cursor, entry.from), entry.inserted);
+    cursor = entry.to;
+  }
+  parts.push(text.slice(cursor));
+  return {
+    text: parts.join(""),
+    entries: entries.map(({ inserted, ...entry }) => ({
+      ...entry,
+      selected: blockStats(text.slice(entry.from, entry.to)),
+      replacement: blockStats(inserted),
+      outcome: text.slice(entry.from, entry.to) === inserted ? "unchanged" : inserted === "" ? "deleted" : "replaced"
+    }))
+  };
+}
 
 // node_modules/diff/libesm/diff/base.js
 var Diff = class {
@@ -506,7 +656,7 @@ function tokenize(value, options) {
   return retLines;
 }
 
-// src/diff.ts
+// src/feedback/diff.ts
 function generateDiffString(oldContent, newContent, contextLines = 4) {
   const parts = diffLines(oldContent, newContent);
   const output = [];
@@ -566,157 +716,7 @@ function generateDiffString(oldContent, newContent, contextLines = 4) {
   return output.join("\n");
 }
 
-// src/replace-range.ts
-var BoundaryError = class extends Error {
-  selector;
-  kind;
-  anchor;
-  matchCount;
-  countExact;
-  candidates;
-  startAt;
-  constructor(failure) {
-    super(`${failure.selector} selector: ${failure.kind}`);
-    this.selector = failure.selector;
-    this.kind = failure.kind;
-    this.anchor = failure.anchor;
-    this.matchCount = failure.matchCount ?? 0;
-    this.countExact = failure.countExact ?? true;
-    this.candidates = failure.candidates ?? [];
-    this.startAt = failure.startAt;
-  }
-};
-function* occurrences(text, anchor) {
-  for (let at = text.indexOf(anchor); at !== -1; at = text.indexOf(anchor, at + 1)) yield at;
-}
-function lineNumber(text, offset) {
-  let line = 1;
-  for (const at of occurrences(text, "\n")) {
-    if (at >= offset) break;
-    line++;
-  }
-  return line;
-}
-function location(text, at) {
-  const from = at === 0 ? 0 : text.lastIndexOf("\n", at - 1) + 1;
-  return {
-    line: lineNumber(text, at),
-    column: [...text.slice(from, at)].length + 1,
-    offset: at - from
-  };
-}
-function blockStats(text) {
-  return {
-    lines: text.length ? lineNumber(text, text.length) - Number(text.endsWith("\n")) : 0,
-    bytes: Buffer.byteLength(text, "utf8")
-  };
-}
-function resolveEndpoint(text, endpoint, selector, startAt) {
-  const anchor = endpoint.text;
-  if (!anchor.length) throw new BoundaryError({ selector, kind: "empty", anchor, startAt });
-  if (Buffer.from(anchor, "utf8").toString("utf8") !== anchor) {
-    throw new BoundaryError({ selector, kind: "invalid UTF-8", anchor, startAt });
-  }
-  const candidates = [];
-  let count = 0;
-  for (const at2 of occurrences(text, anchor)) {
-    count++;
-    if (candidates.length < 5) candidates.push({ at: at2 });
-    else break;
-  }
-  const at = candidates[0]?.at;
-  if (at === void 0) throw new BoundaryError({ selector, kind: "missing", anchor, startAt });
-  if (count > 1) {
-    throw new BoundaryError({
-      selector,
-      kind: "ambiguous",
-      anchor,
-      matchCount: count,
-      countExact: count <= 5,
-      candidates,
-      startAt
-    });
-  }
-  return at + (endpoint.side === "after" ? anchor.length : 0);
-}
-function resolveRange(text, { start, end }) {
-  const from = resolveEndpoint(text, start, "start");
-  const to = resolveEndpoint(text, end, "end", from);
-  if (to < from) {
-    throw new BoundaryError({
-      selector: "end",
-      kind: "reversed",
-      anchor: end.text,
-      matchCount: 1,
-      candidates: [{ at: to - (end.side === "after" ? end.text.length : 0) }],
-      startAt: from
-    });
-  }
-  return { from, to, start: location(text, from), end: location(text, to) };
-}
-function resolveRanges(text, ranges) {
-  return ranges.map((selectors) => {
-    try {
-      return { range: resolveRange(text, selectors) };
-    } catch (error) {
-      if (!(error instanceof BoundaryError)) throw error;
-      return { error };
-    }
-  });
-}
-function replaceRanges(text, edits) {
-  const resolved = resolveRanges(text, edits);
-  const errors = [];
-  const entries = resolved.flatMap((result, index) => {
-    const edit2 = edits[index];
-    if (!edit2) throw new Error("Missing edit");
-    if (result.error) errors.push({ index, error: result.error });
-    if (Buffer.from(edit2.replacement, "utf8").toString("utf8") !== edit2.replacement) {
-      errors.push({
-        index,
-        error: new Error(
-          "Replacement must be losslessly representable as UTF-8 (no unpaired surrogates)."
-        )
-      });
-    }
-    return result.range ? [{ index, ...result.range, inserted: edit2.replacement }] : [];
-  });
-  const sorted = [...entries].sort((a, b) => a.from - b.from || a.to - b.to);
-  let previous;
-  let insertion;
-  for (const entry of sorted) {
-    const conflict = entry.from === entry.to && insertion?.from === entry.from ? insertion : previous && entry.from < previous.to ? previous : void 0;
-    if (conflict) {
-      errors.push({
-        index: entry.index,
-        error: new Error(
-          `Replacement region overlaps edit ${conflict.index + 1}. Merge the edits or choose disjoint regions; shared context anchors are allowed.`
-        )
-      });
-    }
-    if (entry.from === entry.to) insertion = entry;
-    if (!previous || entry.to > previous.to) previous = entry;
-  }
-  if (errors.length) return { errors };
-  let cursor = 0;
-  const parts = [];
-  for (const entry of sorted) {
-    parts.push(text.slice(cursor, entry.from), entry.inserted);
-    cursor = entry.to;
-  }
-  parts.push(text.slice(cursor));
-  return {
-    text: parts.join(""),
-    entries: entries.map(({ inserted, ...entry }) => ({
-      ...entry,
-      selected: blockStats(text.slice(entry.from, entry.to)),
-      replacement: blockStats(inserted),
-      outcome: text.slice(entry.from, entry.to) === inserted ? "unchanged" : inserted === "" ? "deleted" : "replaced"
-    }))
-  };
-}
-
-// src/feedback.ts
+// src/feedback/feedback.ts
 var previewLimits = { maxLines: 190, maxBytes: 6 * 1024 };
 function truncateHead(content, limits) {
   const lines = content.length ? content.split("\n") : [];
@@ -945,7 +945,22 @@ ${reason}`,
   );
 }
 
-// src/schema.ts
+// src/host/workspace.ts
+async function baseDirectory(sources) {
+  if (sources.sandboxCwd) return sources.sandboxCwd;
+  const roots = await sources.roots() ?? [];
+  if (roots.length === 1 && roots[0]) return roots[0];
+  if (roots.length > 1) {
+    throw new Error(
+      `The client reports ${roots.length} workspace roots, so a relative path is ambiguous. Pass an absolute path.`
+    );
+  }
+  throw new Error(
+    "The workspace directory is unknown in this session, so a relative path cannot be resolved. Pass an absolute path."
+  );
+}
+
+// src/tools/schema.ts
 function kind(value) {
   if (value === null) return "null";
   if (Array.isArray(value)) return "array";
@@ -998,22 +1013,7 @@ function validate(schema, value, at = "arguments") {
   return problems;
 }
 
-// src/workspace.ts
-async function baseDirectory(sources) {
-  if (sources.sandboxCwd) return sources.sandboxCwd;
-  const roots = await sources.roots() ?? [];
-  if (roots.length === 1 && roots[0]) return roots[0];
-  if (roots.length > 1) {
-    throw new Error(
-      `The client reports ${roots.length} workspace roots, so a relative path is ambiguous. Pass an absolute path.`
-    );
-  }
-  throw new Error(
-    "The workspace directory is unknown in this session, so a relative path cannot be resolved. Pass an absolute path."
-  );
-}
-
-// src/tools.ts
+// src/tools/tools.ts
 var pathSchema = {
   type: "string",
   minLength: 1,

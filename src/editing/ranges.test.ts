@@ -5,7 +5,7 @@ import {
   replaceRanges,
   resolveRange,
   resolveRanges,
-} from "./replace-range.js";
+} from "./ranges.js";
 
 const beforeText = (text: string): Endpoint => ({ text, side: "before" });
 const afterText = (text: string): Endpoint => ({ text, side: "after" });

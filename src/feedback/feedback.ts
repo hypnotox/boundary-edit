@@ -1,4 +1,4 @@
-import { type BoundaryError, blockStats, location, type resolveRanges } from "./replace-range.js";
+import { type BoundaryError, blockStats, location, type resolveRanges } from "../editing/ranges.js";
 
 // Reserve room for operation summaries and notices within 200 lines / 8 KiB.
 const previewLimits = { maxLines: 190, maxBytes: 6 * 1024 };

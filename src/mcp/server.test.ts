@@ -1,7 +1,7 @@
 import { PassThrough } from "node:stream";
 import { pathToFileURL } from "node:url";
 import { afterEach, describe, expect, it } from "vitest";
-import { type CallInfo, type ServedTool, serve } from "./mcp.js";
+import { type CallInfo, type ServedTool, serve } from "./server.js";
 
 interface Reply {
   id?: string | number | null;

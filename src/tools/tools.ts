@@ -1,7 +1,7 @@
 import { promises as fs } from "node:fs";
 import { isAbsolute, resolve } from "node:path";
-import { codexSandboxCwd, codexWriteDenial } from "./codex.js";
-import { generateDiffString } from "./diff.js";
+import { BoundaryError, replaceRanges, resolveRanges } from "../editing/ranges.js";
+import { generateDiffString } from "../feedback/diff.js";
 import {
   boundaryDiagnostic,
   boundedOutput,
@@ -9,11 +9,11 @@ import {
   operationError,
   readFeedback,
   span,
-} from "./feedback.js";
-import { expandPath, readCurrentFile, withFileQueue } from "./files.js";
-import { BoundaryError, replaceRanges, resolveRanges } from "./replace-range.js";
+} from "../feedback/feedback.js";
+import { codexSandboxCwd, codexWriteDenial } from "../host/codex.js";
+import { expandPath, readCurrentFile, withFileQueue } from "../host/files.js";
+import { baseDirectory } from "../host/workspace.js";
 import { type JsonSchema, validate } from "./schema.js";
-import { baseDirectory } from "./workspace.js";
 
 /** What one tool call knows about its client, supplied by the transport. */
 export interface CallContext {
