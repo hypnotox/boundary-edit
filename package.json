@@ -1,6 +1,6 @@
 {
   "name": "boundary-edit",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "description": "Content-anchored boundary_edit and boundary_read file tools for Claude Code, Antigravity, Codex, omp, and OpenCode, served by one bundled MCP server.",
   "license": "AGPL-3.0-only",
   "author": "Josua Müller <hypnotox@pm.me>",
