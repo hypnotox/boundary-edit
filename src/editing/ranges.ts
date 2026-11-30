@@ -32,6 +32,10 @@ interface BoundaryFailure {
   /** False when the search stopped before counting every match. */
   countExact?: boolean;
   candidates?: { at: number }[];
+  /** The candidates are matches a valid end could use, not the first in the file. */
+  candidatesFromStart?: boolean;
+  /** For an ambiguous end, the occurrence "next" would take, when it would resolve. */
+  nextAt?: number | undefined;
   /** Where the start selector resolved, when the end selector is the one that failed. */
   startAt?: number | undefined;
 }
@@ -44,6 +48,8 @@ export class BoundaryError extends Error {
   readonly matchCount: number;
   readonly countExact: boolean;
   readonly candidates: { at: number }[];
+  readonly candidatesFromStart: boolean;
+  readonly nextAt: number | undefined;
   readonly startAt: number | undefined;
 
   constructor(failure: BoundaryFailure) {
@@ -54,12 +60,14 @@ export class BoundaryError extends Error {
     this.matchCount = failure.matchCount ?? 0;
     this.countExact = failure.countExact ?? true;
     this.candidates = failure.candidates ?? [];
+    this.candidatesFromStart = failure.candidatesFromStart ?? false;
+    this.nextAt = failure.nextAt;
     this.startAt = failure.startAt;
   }
 }
 
-function* occurrences(text: string, anchor: string): Generator<number, void> {
-  for (let at = text.indexOf(anchor); at !== -1; at = text.indexOf(anchor, at + 1)) yield at;
+function* occurrences(text: string, anchor: string, from = 0): Generator<number, void> {
+  for (let at = text.indexOf(anchor, from); at !== -1; at = text.indexOf(anchor, at + 1)) yield at;
 }
 
 function lineNumber(text: string, offset: number): number {
@@ -95,10 +103,10 @@ function checkAnchor(anchor: string, selector: "start" | "end", startAt?: number
 }
 
 /** The first five matches; a sixth stops the search, leaving the count inexact. */
-function matches(text: string, anchor: string) {
+function matches(text: string, anchor: string, from = 0) {
   const candidates: { at: number }[] = [];
   let matchCount = 0;
-  for (const at of occurrences(text, anchor)) {
+  for (const at of occurrences(text, anchor, from)) {
     matchCount++;
     if (candidates.length < 5) candidates.push({ at });
     else break;
@@ -106,14 +114,46 @@ function matches(text: string, anchor: string) {
   return { candidates, matchCount, countExact: matchCount <= 5 };
 }
 
+/** What an end anchor's failure is described against. */
+interface ResolvedStart {
+  /** The start position. */
+  from: number;
+  /** The end of the start anchor's match. */
+  boundary: number;
+  /** The earliest occurrence of the end anchor that would not give a reversed range. */
+  usableFrom: number;
+}
+
+/** The first occurrence reaching past `boundary`; it follows the start only if it begins there. */
+function firstPast(text: string, anchor: string, boundary: number) {
+  return text.indexOf(anchor, Math.max(0, boundary - anchor.length + 1));
+}
+
 /** Where the anchor's only occurrence begins. */
-function uniqueMatch(text: string, anchor: string, selector: "start" | "end", startAt?: number) {
+function uniqueMatch(
+  text: string,
+  anchor: string,
+  selector: "start" | "end",
+  start?: ResolvedStart,
+) {
+  const startAt = start?.from;
   checkAnchor(anchor, selector, startAt);
   const found = matches(text, anchor);
   const at = found.candidates[0]?.at;
   if (at === undefined) throw new BoundaryError({ selector, kind: "missing", anchor, startAt });
   if (found.matchCount > 1) {
-    throw new BoundaryError({ selector, kind: "ambiguous", anchor, ...found, startAt });
+    // Matches before the start cannot be the end that was meant.
+    const usable = start ? matches(text, anchor, start.usableFrom).candidates : [];
+    const next = start ? firstPast(text, anchor, start.boundary) : -1;
+    throw new BoundaryError({
+      selector,
+      kind: "ambiguous",
+      anchor,
+      ...found,
+      ...(usable.length ? { candidates: usable, candidatesFromStart: true } : {}),
+      nextAt: start && next >= start.boundary ? next : undefined,
+      startAt,
+    });
   }
   return at;
 }
@@ -125,7 +165,7 @@ function uniqueMatch(text: string, anchor: string, selector: "start" | "end", st
  */
 function nextMatch(text: string, anchor: string, boundary: number, startAt: number) {
   checkAnchor(anchor, "end", startAt);
-  const at = text.indexOf(anchor, Math.max(0, boundary - anchor.length + 1));
+  const at = firstPast(text, anchor, boundary);
   if (at === -1) {
     const found = matches(text, anchor);
     const kind = found.matchCount ? "missing after start" : "missing";
@@ -152,10 +192,15 @@ function position(at: number, { text, side }: Endpoint) {
 export function resolveRange(text: string, { start, end }: RangeSelectors) {
   const startAt = uniqueMatch(text, start.text, "start");
   const from = position(startAt, start);
+  const boundary = startAt + start.text.length;
   const endAt =
     end.occurrence === "next"
-      ? nextMatch(text, end.text, startAt + start.text.length, from)
-      : uniqueMatch(text, end.text, "end", from);
+      ? nextMatch(text, end.text, boundary, from)
+      : uniqueMatch(text, end.text, "end", {
+          from,
+          boundary,
+          usableFrom: Math.max(0, from - (end.side === "after" ? end.text.length : 0)),
+        });
   const to = position(endAt, end);
   if (to < from) {
     throw new BoundaryError({

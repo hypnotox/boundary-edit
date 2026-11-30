@@ -23,7 +23,7 @@ The plugin's behavior lives in TypeScript under `src/` and reaches every harness
 Each folder under `src/` is one layer, and `biome.json` rejects an import that crosses them in the wrong direction:
 
 - `editing/` resolves anchors and applies a batch to text. It depends on nothing else.
-- `feedback/` produces the bounded text a model sees. It depends only on `editing/`. Both were ported from the Pi extension and know nothing about files, harnesses, or MCP. Past a limit on changed lines, `diff.ts` shows the replaced regions as whole blocks instead of comparing lines, because that comparison is quadratic and would block the server.
+- `feedback/` produces the bounded text a model sees. It depends only on `editing/`. Both were ported from the Pi extension and know nothing about files, harnesses, or MCP. Past a limit on changed lines, `diff.ts` shows the replaced regions as whole blocks instead of comparing lines, because that comparison is quadratic and would block the server. For the same reason `near-miss.ts`, which explains an anchor that occurs nowhere, is limited to passes that are linear in the file, with no edit-distance search; what it finds is only reported and never resolves a range.
 - `host/` reaches the machine and the session: paths, strict UTF-8 reading, the per-file queue, the base directory for a relative path, and Codex's call metadata.
 - `tools/` owns the two tool definitions, their input validation, and their execution on real files, using the three layers above.
 - `mcp/` is the protocol and knows nothing about boundary editing.

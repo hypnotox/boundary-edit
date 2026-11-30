@@ -1,0 +1,62 @@
+import { describe, expect, it } from "vitest";
+import { nearMiss } from "./near-miss.js";
+
+const file = "class Store {\n\tparse(input) {\r\n\t\treturn JSON.parse(input);\r\n\t}\n}\n";
+
+describe("near misses for an anchor that occurs nowhere", () => {
+  it("reports whitespace differences with the file's own text", () => {
+    const tabs = nearMiss(file, "  parse(input) {");
+    expect(tabs?.line).toContain("Near miss at line 2, column 2: ");
+    expect(tabs?.line).toContain("matches when whitespace is ignored");
+    expect(tabs?.line).toContain("leading or trailing whitespace");
+    expect(tabs?.line).toContain(String.raw`the file has "\n\tparse(input) {\r\n\t\t"`);
+
+    expect(nearMiss(file, "parse(input) {\n\t\treturn")?.line).toContain("CRLF line endings");
+    expect(nearMiss("a\tb", "a b")?.line).toContain("tabs and spaces differ");
+    expect(nearMiss("foo (bar)", "foo(bar)")?.line).toContain("amount or kind of whitespace");
+    expect(nearMiss("x = 1;\nx = 1;\n", "x  =  1;")?.line).toContain("column 1 (and elsewhere)");
+    expect(nearMiss(file, " \n ")).toBeUndefined();
+  });
+
+  it("maps a match found without whitespace back to its place in the file", () => {
+    const text = "one\n\n  two   three\nfour\n";
+    expect(nearMiss(text, "two three\n\nfour")).toMatchObject({
+      offsets: [text.indexOf("two"), text.indexOf("four") + 3],
+    });
+  });
+
+  it("recognizes line breaks and tabs escaped once too often or too seldom", () => {
+    const tooOften = nearMiss(file, String.raw`{\r\n\t\treturn`);
+    expect(tooOften?.line).toContain("Near miss at line 2, column 15: ");
+    expect(tooOften?.line).toContain("one backslash in the JSON string");
+    const tooSeldom = nearMiss(String.raw`print("a\nb")`, 'print("a\nb")');
+    expect(tooSeldom?.line).toContain("Near miss at line 1, column 1: ");
+    expect(tooSeldom?.line).toContain("two backslashes in the JSON string");
+  });
+
+  it("reports a difference in case only", () => {
+    const found = nearMiss(file, "json.parse(INPUT)");
+    expect(found?.line).toContain("Near miss at line 3, column 10: ");
+    expect(found?.line).toContain('The file has "JSON.parse(input)".');
+    // Lowercasing İ lengthens the text, so its offsets cannot be trusted.
+    expect(nearMiss("İ STORE", "store")).toBeUndefined();
+  });
+
+  it("shows where a unique beginning stops matching", () => {
+    const found = nearMiss(file, "return JSON.parse(text);\n");
+    expect(found?.line).toContain("Near miss at line 3, column 3: ");
+    expect(found?.line).toContain("the first 18 characters of the anchor match");
+    expect(found?.line).toContain(
+      String.raw`the anchor has "text);\n" where the file has "input);\r\n\t}\n}\n"`,
+    );
+    expect(found?.offsets).toEqual([file.indexOf("return"), file.indexOf("return") + 18]);
+
+    expect(nearMiss(file, "parse(x)")).toBeUndefined();
+    expect(nearMiss("const first = 1;\nconst second = 2;\n", "const third = 3;")).toBeUndefined();
+    expect(nearMiss("abcdefgh🙂z", "abcdefgh\uD83Dx")?.line).toContain("first 8 characters");
+  });
+
+  it("finds nothing for an anchor unlike anything in the file", () => {
+    expect(nearMiss(file, "function unrelated()")).toBeUndefined();
+  });
+});

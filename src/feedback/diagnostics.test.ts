@@ -48,6 +48,38 @@ describe("boundary diagnostics", () => {
     expect(overlap.message).toContain("shares characters with the end of the start anchor");
     expect(overlap.message).toContain("Candidate line 2, column 6, through line 3.");
   });
+  it("describes an ambiguous end from the start onward, naming the occurrence next would take", () => {
+    const text = `${"END\n".repeat(8)}START\nbody\nEND\nEND\n`;
+    const { error, message } = diagnose(text, "START", "END");
+    expect(error).toMatchObject({
+      matchCount: 6,
+      countExact: false,
+      candidates: [{ at: text.indexOf("body") + 5 }, { at: text.indexOf("body") + 9 }],
+      nextAt: text.indexOf("body") + 5,
+    });
+    expect(message).toContain("showing 2 at or after the resolved start.");
+    expect(message).toContain("the one at line 11, column 1.");
+    expect(message).not.toContain("Candidate line 1,");
+
+    // Every match precedes the start, or the nearest one overlaps it: next would fail too.
+    const before = diagnose("END END START", "START", "END");
+    expect(before.error).toMatchObject({ candidates: [{ at: 0 }, { at: 4 }], nextAt: undefined });
+    expect(before.message).not.toContain("occurrence");
+    expect(diagnose("START\nEND\nSTART2\nEND\n", "START\n", "\nEND").message).not.toContain(
+      "occurrence",
+    );
+  });
+  it("adds a near miss to a missing anchor and shows its lines", () => {
+    const text = "alpha\n\tSTART\nbody\nEND\n";
+    const start = diagnose(text, "    START", "END").message;
+    expect(start).toMatch(/literal.*case-sensitive/);
+    expect(start).toContain("Near miss at line 2, column 2: the anchor matches when whitespace");
+    expect(start).toContain("2 | \tSTART");
+    const end = diagnose(text, "START", "end").message;
+    expect(end).toContain("Near miss at line 4, column 1: the anchor matches when case is ignored");
+    expect(end).toContain("4 | END");
+    expectBounded(diagnose(`${"x".repeat(30_000)} END`, `${"x".repeat(29_000)}y`, "END").message);
+  });
   it("distinguishes exact counts from stopped searches, for both endpoints", () => {
     expect(diagnose("END START END", "START", "END").message).toContain("2 matches (exact total)");
     for (const text of [`${"START\n".repeat(1000)}END`, `START\n${"END\n".repeat(1000)}`]) {

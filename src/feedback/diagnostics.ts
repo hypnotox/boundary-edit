@@ -1,5 +1,6 @@
 import { BoundaryError, location } from "../editing/ranges.js";
 import { boundedOutput, clip, displayPath } from "./limits.js";
+import { nearMiss } from "./near-miss.js";
 
 /** What went wrong in general, and how to correct the selector. */
 function advice(error: BoundaryError) {
@@ -10,8 +11,8 @@ function advice(error: BoundaryError) {
       ];
     case "ambiguous":
       return [
-        `${error.countExact ? "" : "At least "}${error.matchCount} matches (${error.countExact ? "exact total" : "search stopped"}); showing ${error.candidates.length}.`,
-        `Use a more distinctive ${error.selector} anchor, including adjacent literal content if needed${error.selector === "end" ? ', or set "occurrence": "next" on it to take the first occurrence after the start anchor\'s text' : ""}.`,
+        `${error.countExact ? "" : "At least "}${error.matchCount} matches (${error.countExact ? "exact total" : "search stopped"}); showing ${error.candidates.length}${error.candidatesFromStart ? " at or after the resolved start" : ""}.`,
+        `Use a more distinctive ${error.selector} anchor, including adjacent literal content if needed.`,
       ];
     case "missing after start":
       return [
@@ -82,6 +83,18 @@ export function boundaryDiagnostic(text: string, error: BoundaryError) {
   lines.push(...advice(error));
 
   const offsets: number[] = [];
+  if (error.nextAt !== undefined) {
+    const next = location(text, error.nextAt);
+    lines.push(
+      `Or set "occurrence": "next" on it to take the first occurrence after the start anchor's text, the one at line ${next.line}, column ${next.column}.`,
+    );
+    offsets.push(error.nextAt);
+  }
+  const near = error.kind === "missing" ? nearMiss(text, error.anchor) : undefined;
+  if (near) {
+    lines.push(near.line);
+    offsets.push(...near.offsets);
+  }
   for (const candidate of error.candidates) {
     // A multiline match also shows its finishing line.
     const last = candidate.at + error.anchor.length - 1;

@@ -204,7 +204,11 @@ Prefer an absolute path. `~/` and a leading `@` are accepted. A relative path re
 
 ### Failures
 
-A failure names the entry, the selector, and the cause, suggests a correction, and shows nearby candidate locations when there are any. A search for an ambiguous anchor stops after six matches and says so. Nothing is ever guessed or matched loosely. Once writing has begun, an I/O failure warns that the file may be partially modified.
+A failure names the entry, the selector, and the cause, suggests a correction, and shows nearby candidate locations when there are any. A search for an ambiguous anchor stops after six matches and says so. For an ambiguous end, the candidates shown are those from the start onward, with the one `"occurrence": "next"` would take.
+
+An anchor that occurs nowhere is compared with the file once more to report a near miss: a line break or tab escaped once too often or too seldom, a match that differs only in whitespace or only in case, or the place where the anchor's beginning matches and then stops. The near miss is shown with the file's own text and is never used: nothing is guessed or matched loosely to resolve a range.
+
+Once writing has begun, an I/O failure warns that the file may be partially modified.
 
 ## Limitations
 

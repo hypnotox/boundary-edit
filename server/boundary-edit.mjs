@@ -294,6 +294,8 @@ var BoundaryError = class extends Error {
   matchCount;
   countExact;
   candidates;
+  candidatesFromStart;
+  nextAt;
   startAt;
   constructor(failure) {
     super(`${failure.selector} selector: ${failure.kind}`);
@@ -303,11 +305,13 @@ var BoundaryError = class extends Error {
     this.matchCount = failure.matchCount ?? 0;
     this.countExact = failure.countExact ?? true;
     this.candidates = failure.candidates ?? [];
+    this.candidatesFromStart = failure.candidatesFromStart ?? false;
+    this.nextAt = failure.nextAt;
     this.startAt = failure.startAt;
   }
 };
-function* occurrences(text, anchor) {
-  for (let at = text.indexOf(anchor); at !== -1; at = text.indexOf(anchor, at + 1)) yield at;
+function* occurrences(text, anchor, from = 0) {
+  for (let at = text.indexOf(anchor, from); at !== -1; at = text.indexOf(anchor, at + 1)) yield at;
 }
 function lineNumber(text, offset) {
   let line = 1;
@@ -337,29 +341,43 @@ function checkAnchor(anchor, selector, startAt) {
     throw new BoundaryError({ selector, kind: "invalid UTF-8", anchor, startAt });
   }
 }
-function matches(text, anchor) {
+function matches(text, anchor, from = 0) {
   const candidates = [];
   let matchCount = 0;
-  for (const at of occurrences(text, anchor)) {
+  for (const at of occurrences(text, anchor, from)) {
     matchCount++;
     if (candidates.length < 5) candidates.push({ at });
     else break;
   }
   return { candidates, matchCount, countExact: matchCount <= 5 };
 }
-function uniqueMatch(text, anchor, selector, startAt) {
+function firstPast(text, anchor, boundary) {
+  return text.indexOf(anchor, Math.max(0, boundary - anchor.length + 1));
+}
+function uniqueMatch(text, anchor, selector, start) {
+  const startAt = start?.from;
   checkAnchor(anchor, selector, startAt);
   const found = matches(text, anchor);
   const at = found.candidates[0]?.at;
   if (at === void 0) throw new BoundaryError({ selector, kind: "missing", anchor, startAt });
   if (found.matchCount > 1) {
-    throw new BoundaryError({ selector, kind: "ambiguous", anchor, ...found, startAt });
+    const usable = start ? matches(text, anchor, start.usableFrom).candidates : [];
+    const next = start ? firstPast(text, anchor, start.boundary) : -1;
+    throw new BoundaryError({
+      selector,
+      kind: "ambiguous",
+      anchor,
+      ...found,
+      ...usable.length ? { candidates: usable, candidatesFromStart: true } : {},
+      nextAt: start && next >= start.boundary ? next : void 0,
+      startAt
+    });
   }
   return at;
 }
 function nextMatch(text, anchor, boundary, startAt) {
   checkAnchor(anchor, "end", startAt);
-  const at = text.indexOf(anchor, Math.max(0, boundary - anchor.length + 1));
+  const at = firstPast(text, anchor, boundary);
   if (at === -1) {
     const found = matches(text, anchor);
     const kind2 = found.matchCount ? "missing after start" : "missing";
@@ -383,7 +401,12 @@ function position(at, { text, side }) {
 function resolveRange(text, { start, end }) {
   const startAt = uniqueMatch(text, start.text, "start");
   const from = position(startAt, start);
-  const endAt = end.occurrence === "next" ? nextMatch(text, end.text, startAt + start.text.length, from) : uniqueMatch(text, end.text, "end", from);
+  const boundary = startAt + start.text.length;
+  const endAt = end.occurrence === "next" ? nextMatch(text, end.text, boundary, from) : uniqueMatch(text, end.text, "end", {
+    from,
+    boundary,
+    usableFrom: Math.max(0, from - (end.side === "after" ? end.text.length : 0))
+  });
   const to = position(endAt, end);
   if (to < from) {
     throw new BoundaryError({
@@ -524,6 +547,139 @@ function boundedOutput(text) {
   };
 }
 
+// src/feedback/near-miss.ts
+var quote = (text) => clip(JSON.stringify(text), 256);
+function miss(text, from, last, more, finding) {
+  const { line, column } = location(text, from);
+  return {
+    line: `Near miss at line ${line}, column ${column}${more ? " (and elsewhere)" : ""}: ${finding}`,
+    offsets: [from, last]
+  };
+}
+var escapes = [
+  ["\\n", "\n"],
+  ["\\r", "\r"],
+  ["\\t", "	"]
+];
+function escapeSlip(text, anchor) {
+  let unescaped = anchor;
+  let escaped = anchor;
+  for (const [written, meant] of escapes) {
+    unescaped = unescaped.replaceAll(written, meant);
+    escaped = escaped.replaceAll(meant, written);
+  }
+  const slips = [
+    [
+      unescaped,
+      "the anchor has a backslash and a letter, such as \\n, where the file has the line break or tab itself. Send the character itself: one backslash in the JSON string, not two."
+    ],
+    [
+      escaped,
+      "the anchor has a line break or tab where the file has a backslash and a letter, such as \\n. Send the backslash itself: two backslashes in the JSON string."
+    ]
+  ];
+  for (const [candidate, finding] of slips) {
+    const at = candidate === anchor ? -1 : text.indexOf(candidate);
+    if (at !== -1) {
+      const more = text.indexOf(candidate, at + 1) !== -1;
+      return miss(text, at, at + candidate.length - 1, more, finding);
+    }
+  }
+  return void 0;
+}
+function withoutWhitespace(text) {
+  const runs = [];
+  const strippedAt = [];
+  const originalAt = [];
+  let length = 0;
+  for (const run of text.matchAll(/\S+/g)) {
+    runs.push(run[0]);
+    strippedAt.push(length);
+    originalAt.push(run.index);
+    length += run[0].length;
+  }
+  return {
+    text: runs.join(""),
+    original(index) {
+      let low = 0;
+      let high = strippedAt.length - 1;
+      while (low < high) {
+        const middle = Math.ceil((low + high) / 2);
+        if ((strippedAt[middle] ?? 0) <= index) low = middle;
+        else high = middle - 1;
+      }
+      return (originalAt[low] ?? 0) + index - (strippedAt[low] ?? 0);
+    }
+  };
+}
+function whitespaceDifference(anchor, actual) {
+  const visible = anchor.trim();
+  if (visible === actual) return "its leading or trailing whitespace or line break differs";
+  if (visible.replaceAll("\r\n", "\n") === actual.replaceAll("\r\n", "\n")) {
+    return `the file has ${actual.includes("\r\n") ? "CRLF" : "LF"} line endings there`;
+  }
+  if (visible.includes("	") !== actual.includes("	")) return "tabs and spaces differ";
+  return "the amount or kind of whitespace differs";
+}
+function whitespaceSlip(text, anchor) {
+  const wanted = anchor.replace(/\s+/g, "");
+  if (!wanted) return void 0;
+  const file = withoutWhitespace(text);
+  const at = file.text.indexOf(wanted);
+  if (at === -1) return void 0;
+  const from = file.original(at);
+  const to = file.original(at + wanted.length - 1) + 1;
+  const lead = /\s*$/.exec(text.slice(Math.max(0, from - 8), from))?.[0] ?? "";
+  const trail = /^\s*/.exec(text.slice(to, to + 8))?.[0] ?? "";
+  return miss(
+    text,
+    from,
+    to - 1,
+    file.text.indexOf(wanted, at + 1) !== -1,
+    `the anchor matches when whitespace is ignored; ${whitespaceDifference(anchor, text.slice(from, to))}. With the whitespace around it, the file has ${quote(lead + text.slice(from, to) + trail)}.`
+  );
+}
+function caseSlip(text, anchor) {
+  const lower = text.toLowerCase();
+  const wanted = anchor.toLowerCase();
+  if (lower.length !== text.length || wanted.length !== anchor.length) return void 0;
+  const at = lower.indexOf(wanted);
+  if (at === -1) return void 0;
+  return miss(
+    text,
+    at,
+    at + anchor.length - 1,
+    lower.indexOf(wanted, at + 1) !== -1,
+    `the anchor matches when case is ignored. The file has ${quote(text.slice(at, at + anchor.length))}.`
+  );
+}
+function divergence(text, anchor) {
+  let length = 0;
+  let high = anchor.length - 1;
+  while (length < high) {
+    const middle = Math.ceil((length + high) / 2);
+    if (text.includes(anchor.slice(0, middle))) length = middle;
+    else high = middle - 1;
+  }
+  if (/[\uD800-\uDBFF]/.test(anchor[length - 1] ?? "")) length--;
+  if (length < 8) return void 0;
+  const prefix = anchor.slice(0, length);
+  const at = text.indexOf(prefix);
+  if (text.indexOf(prefix, at + 1) !== -1) return void 0;
+  const expected = anchor.slice(length, length + 24);
+  const actual = text.slice(at + length, at + length + 24);
+  return miss(
+    text,
+    at,
+    at + length,
+    false,
+    `the first ${length} characters of the anchor match. Then the anchor has ${quote(expected)} where the file has ${quote(actual)}.`
+  );
+}
+function nearMiss(text, anchor) {
+  return escapeSlip(text, anchor) ?? whitespaceSlip(text, anchor) ?? caseSlip(text, anchor) ?? divergence(text, anchor);
+}
+
 // src/feedback/diagnostics.ts
 function advice(error) {
   switch (error.kind) {
@@ -533,8 +689,8 @@ function advice(error) {
       ];
     case "ambiguous":
       return [
-        `${error.countExact ? "" : "At least "}${error.matchCount} matches (${error.countExact ? "exact total" : "search stopped"}); showing ${error.candidates.length}.`,
-        `Use a more distinctive ${error.selector} anchor, including adjacent literal content if needed${error.selector === "end" ? `, or set "occurrence": "next" on it to take the first occurrence after the start anchor's text` : ""}.`
+        `${error.countExact ? "" : "At least "}${error.matchCount} matches (${error.countExact ? "exact total" : "search stopped"}); showing ${error.candidates.length}${error.candidatesFromStart ? " at or after the resolved start" : ""}.`,
+        `Use a more distinctive ${error.selector} anchor, including adjacent literal content if needed.`
       ];
     case "missing after start":
       return [
@@ -596,6 +752,18 @@ function boundaryDiagnostic(text, error) {
   }
   lines.push(...advice(error));
   const offsets = [];
+  if (error.nextAt !== void 0) {
+    const next = location(text, error.nextAt);
+    lines.push(
+      `Or set "occurrence": "next" on it to take the first occurrence after the start anchor's text, the one at line ${next.line}, column ${next.column}.`
+    );
+    offsets.push(error.nextAt);
+  }
+  const near = error.kind === "missing" ? nearMiss(text, error.anchor) : void 0;
+  if (near) {
+    lines.push(near.line);
+    offsets.push(...near.offsets);
+  }
   for (const candidate of error.candidates) {
     const last = candidate.at + error.anchor.length - 1;
     const at = location(text, candidate.at);
