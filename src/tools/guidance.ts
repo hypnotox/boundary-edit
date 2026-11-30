@@ -1,6 +1,6 @@
 /** How addressing works, stated in both tool descriptions. */
 export const matching =
-  'Both endpoints use globally unique literal text and a before/after side. A side is an exact character position, never snapped to a line boundary: after "BEGIN" is before that line\'s line break, so the span would start with it. To select the whole lines between marker lines BEGIN and END, use start {"text": "BEGIN\\n", "side": "after"} and end {"text": "END", "side": "before"}. The selected span is half-open. Matching is case-sensitive, including whitespace and line endings (\\r\\n in CRLF files).';
+  'Both endpoints use literal text and a before/after side. Each text must be globally unique, except an end with "occurrence": "next", which uses the first occurrence after the start anchor\'s text. A side is an exact character position, never snapped to a line boundary: after "BEGIN" is before that line\'s line break, so the span would start with it. To select the whole lines between marker lines BEGIN and END, use start {"text": "BEGIN\\n", "side": "after"} and end {"text": "END", "side": "before"}. The selected span is half-open. Matching is case-sensitive, including whitespace and line endings (\\r\\n in CRLF files).';
 
 /** Guidance a client may show the model alongside the tool list. */
 export const instructions =

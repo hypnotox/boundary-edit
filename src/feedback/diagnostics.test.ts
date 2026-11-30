@@ -1,10 +1,12 @@
 import { describe, expect, it } from "vitest";
-import { BoundaryError, resolveRanges } from "../editing/ranges.js";
+import { BoundaryError, type RangeSelectors, resolveRanges } from "../editing/ranges.js";
 import { boundaryDiagnostic, operationError } from "./diagnostics.js";
 import { expectBounded, range } from "./testing.js";
 
-function diagnose(text: string, start: string, end: string) {
-  const error = resolveRanges(text, [range(start, end)])[0]?.error;
+function diagnose(text: string, start: string, end: string, occurrence?: "next") {
+  const selectors: RangeSelectors = range(start, end);
+  if (occurrence) selectors.end.occurrence = occurrence;
+  const error = resolveRanges(text, [selectors])[0]?.error;
   if (!(error instanceof BoundaryError)) throw new Error("Expected a boundary failure");
   return { error, message: boundaryDiagnostic(text, error) };
 }
@@ -29,6 +31,22 @@ describe("boundary diagnostics", () => {
     expect(message).toContain("line 2, column 2");
     expect(message.match(/2 \| aaa END/g)).toHaveLength(1);
     expect(message).toContain("distinctive");
+  });
+  it("offers the next occurrence for an ambiguous end only, and explains its own failures", () => {
+    const text = "END\nSTART\nbody\nEND\nEND\n";
+    expect(diagnose(text, "START", "END").message).toContain('"occurrence": "next"');
+    expect(diagnose("START START END", "START", "END").message).not.toContain("occurrence");
+
+    const earlier = diagnose("END\nEND\nSTART\n", "START", "END", "next");
+    expect(earlier.error.kind).toBe("missing after start");
+    expect(earlier.message).toContain("2 matches (exact total), none beginning after the start");
+    expect(earlier.message).toContain("Candidate line 1, column 1.");
+    expect(earlier.message).toContain("3 | START");
+
+    const overlap = diagnose("alpha\nSTART\nEND\nSTART2\nEND\n", "START\n", "\nEND", "next");
+    expect(overlap.error.kind).toBe("overlaps start");
+    expect(overlap.message).toContain("shares characters with the end of the start anchor");
+    expect(overlap.message).toContain("Candidate line 2, column 6, through line 3.");
   });
   it("distinguishes exact counts from stopped searches, for both endpoints", () => {
     expect(diagnose("END START END", "START", "END").message).toContain("2 matches (exact total)");

@@ -3,9 +3,14 @@ export interface Endpoint {
   side: "before" | "after";
 }
 
+/** An end may give up global uniqueness for the first occurrence after the start anchor. */
+export interface EndEndpoint extends Endpoint {
+  occurrence?: "unique" | "next";
+}
+
 export interface RangeSelectors {
   start: Endpoint;
-  end: Endpoint;
+  end: EndEndpoint;
 }
 
 export interface RangeReplacement extends RangeSelectors {
@@ -14,7 +19,14 @@ export interface RangeReplacement extends RangeSelectors {
 
 interface BoundaryFailure {
   selector: "start" | "end";
-  kind: "empty" | "missing" | "ambiguous" | "reversed" | "invalid UTF-8";
+  kind:
+    | "empty"
+    | "missing"
+    | "missing after start"
+    | "overlaps start"
+    | "ambiguous"
+    | "reversed"
+    | "invalid UTF-8";
   anchor: string;
   matchCount?: number;
   /** False when the search stopped before counting every match. */
@@ -75,51 +87,83 @@ export function blockStats(text: string) {
   };
 }
 
-function resolveEndpoint(
-  text: string,
-  endpoint: Endpoint,
-  selector: "start" | "end",
-  startAt?: number,
-) {
-  const anchor = endpoint.text;
+function checkAnchor(anchor: string, selector: "start" | "end", startAt?: number) {
   if (!anchor.length) throw new BoundaryError({ selector, kind: "empty", anchor, startAt });
   if (Buffer.from(anchor, "utf8").toString("utf8") !== anchor) {
     throw new BoundaryError({ selector, kind: "invalid UTF-8", anchor, startAt });
   }
+}
+
+/** The first five matches; a sixth stops the search, leaving the count inexact. */
+function matches(text: string, anchor: string) {
   const candidates: { at: number }[] = [];
-  let count = 0;
+  let matchCount = 0;
   for (const at of occurrences(text, anchor)) {
-    count++;
+    matchCount++;
     if (candidates.length < 5) candidates.push({ at });
     else break;
   }
-  const at = candidates[0]?.at;
+  return { candidates, matchCount, countExact: matchCount <= 5 };
+}
+
+/** Where the anchor's only occurrence begins. */
+function uniqueMatch(text: string, anchor: string, selector: "start" | "end", startAt?: number) {
+  checkAnchor(anchor, selector, startAt);
+  const found = matches(text, anchor);
+  const at = found.candidates[0]?.at;
   if (at === undefined) throw new BoundaryError({ selector, kind: "missing", anchor, startAt });
-  if (count > 1) {
+  if (found.matchCount > 1) {
+    throw new BoundaryError({ selector, kind: "ambiguous", anchor, ...found, startAt });
+  }
+  return at;
+}
+
+/**
+ * Where the first occurrence beginning at or after `boundary`, the end of the
+ * start anchor's match, begins. An occurrence crossing that boundary is an
+ * error: skipping it would silently select through to a later one.
+ */
+function nextMatch(text: string, anchor: string, boundary: number, startAt: number) {
+  checkAnchor(anchor, "end", startAt);
+  const at = text.indexOf(anchor, Math.max(0, boundary - anchor.length + 1));
+  if (at === -1) {
+    const found = matches(text, anchor);
+    const kind = found.matchCount ? "missing after start" : "missing";
+    throw new BoundaryError({ selector: "end", kind, anchor, ...found, startAt });
+  }
+  if (at < boundary) {
     throw new BoundaryError({
-      selector,
-      kind: "ambiguous",
+      selector: "end",
+      kind: "overlaps start",
       anchor,
-      matchCount: count,
-      countExact: count <= 5,
-      candidates,
+      matchCount: 1,
+      candidates: [{ at }],
       startAt,
     });
   }
-  return at + (endpoint.side === "after" ? anchor.length : 0);
+  return at;
+}
+
+function position(at: number, { text, side }: Endpoint) {
+  return at + (side === "after" ? text.length : 0);
 }
 
 /** Resolve exact half-open positions in editable text (the adapter owns the BOM). */
 export function resolveRange(text: string, { start, end }: RangeSelectors) {
-  const from = resolveEndpoint(text, start, "start");
-  const to = resolveEndpoint(text, end, "end", from);
+  const startAt = uniqueMatch(text, start.text, "start");
+  const from = position(startAt, start);
+  const endAt =
+    end.occurrence === "next"
+      ? nextMatch(text, end.text, startAt + start.text.length, from)
+      : uniqueMatch(text, end.text, "end", from);
+  const to = position(endAt, end);
   if (to < from) {
     throw new BoundaryError({
       selector: "end",
       kind: "reversed",
       anchor: end.text,
       matchCount: 1,
-      candidates: [{ at: to - (end.side === "after" ? end.text.length : 0) }],
+      candidates: [{ at: endAt }],
       startAt: from,
     });
   }

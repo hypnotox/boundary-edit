@@ -2,7 +2,7 @@ import { promises as fs } from "node:fs";
 import { describe, expect, it, vi } from "vitest";
 import { boundaryEdit } from "./boundary-edit.js";
 import { boundaryRead } from "./boundary-read.js";
-import { after, noClient, useTargetFile } from "./testing.js";
+import { after, before, noClient, useTargetFile } from "./testing.js";
 
 describe("input validation", () => {
   const target = useTargetFile();
@@ -25,6 +25,26 @@ describe("input validation", () => {
     expect(result.text).toContain("arguments.edits[0].replacement: is required");
     expect(result.text).toContain("arguments.edits[0].extra: is not a known property");
     expect(writes).not.toHaveBeenCalled();
+  });
+
+  it("accepts an occurrence on the end anchor only, with the same result in both tools", async () => {
+    await fs.writeFile(target.path, "START\nold\nEND\nmore\nEND\n");
+    const next = { start: after("START\n"), end: { ...before("END"), occurrence: "next" } };
+    const strict = { start: next.start, end: { ...before("END"), occurrence: "unique" } };
+    expect((await target.read({ ranges: [strict] })).text).toContain("ambiguous");
+    expect((await target.read({ ranges: [next] })).text).toContain("[2:1, 3:1) | 1 lines, 4 bytes");
+    const edited = await target.edit({ edits: [{ ...next, replacement: "new\n" }] });
+    expect(edited.text).toContain("original [2:1, 3:1) | 1 lines, 4 bytes");
+    expect(await target.content()).toBe("START\nnew\nEND\nmore\nEND\n");
+
+    const onStart = { start: { ...after("START\n"), occurrence: "next" }, end: before("more") };
+    expect((await target.read({ ranges: [onStart] })).text).toContain(
+      "arguments.ranges[0].start.occurrence: is not a known property",
+    );
+    const unknown = { start: after("START\n"), end: { ...before("END"), occurrence: "last" } };
+    expect((await target.read({ ranges: [unknown] })).text).toContain(
+      'arguments.ranges[0].end.occurrence: must be one of "unique", "next"',
+    );
   });
 
   it("does not mistake inherited object members for declared properties", async () => {

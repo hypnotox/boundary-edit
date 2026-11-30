@@ -28,7 +28,7 @@ To replace a long function, an agent calls `boundary_edit` with where it starts 
 }
 ```
 
-Everything from `function parseRequest(` up to, but not including, `function sendResponse(` is replaced, however long it is. Each of the two texts must occur exactly once in the file.
+Everything from `function parseRequest(` up to, but not including, `function sendResponse(` is replaced, however long it is. Each of the two texts must occur exactly once in the file, unless the end [asks for the next occurrence](#generic-end-anchors).
 
 | Tool | Use it when |
 |---|---|
@@ -113,10 +113,28 @@ An MCP server you have configured yourself under the name `boundary-edit` takes 
 
 Both tools take one existing UTF-8 file and an array of ranges. Each end of a range is `{ "text": "...", "side": "before" | "after" }`:
 
-- **The anchor text** must occur **exactly once in the entire file**, counting overlapping matches. Matching is literal and case-sensitive, including whitespace and line endings.
+- **The anchor text** must occur **exactly once in the entire file**, counting overlapping matches, unless the end [asks for the next occurrence](#generic-end-anchors). Matching is literal and case-sensitive, including whitespace and line endings.
 - **The side** is the position immediately `before` or immediately `after` the whole matched text. Positions do not snap to lines.
 
 Anchors may be inline or span lines, may overlap each other, and may be context outside the selected content. The selected region is the half-open span `[start, end)`.
+
+### Generic end anchors
+
+A region often ends at text that repeats throughout the file, such as a closing brace or the next heading. An end anchor with `"occurrence": "next"` does not have to be unique: it is the first occurrence that begins after the start anchor's text. The start anchor is always unique.
+
+```json
+{
+  "start": { "text": "  parse(input) {\n", "side": "after" },
+  "end": { "text": "  }\n", "side": "before", "occurrence": "next" },
+  "replacement": "    return JSON.parse(input);\n"
+}
+```
+
+This replaces the body of `parse`, whatever other methods close with the same line. `"occurrence": "unique"` is the default and can be left out.
+
+The first match wins, so the end text has to match the line that is meant. `"\n}\n"`, a brace in the first column, does not match this method's indented closing line and would select through to the brace that closes the class. Include the line's indentation, and check with `boundary_read` when unsure: both tools resolve a range the same way.
+
+An occurrence that shares characters with the end of the start anchor's text is rejected, not skipped. With `"\n  }\n"` as the end text above, that happens for an empty body, where the end would begin with the start anchor's own line break.
 
 ### Editing
 
@@ -194,7 +212,7 @@ A failure names the entry, the selector, and the cause, suggests a correction, a
 - **Reading is not protection against stale content.** Editing resolves anchors against the file as it is at that moment and overwrites whatever is between them. There are no snapshots, selection IDs, or reservations.
 - **No coordination with other tools.** Calls for the same file, including through symlinks, run one at a time and in arrival order within one server process. The harness's own edit tools, other processes, and editors are not covered. A harness that tracks which files it has read may ask for a re-read after `boundary_edit` changed one.
 - **One UTF-8 file per call.** An initial byte order mark is preserved and excluded from content and counts. Malformed UTF-8 is rejected. Line endings, indentation, and Unicode are never normalized. There are no cross-file transactions.
-- **Literal anchors only.** No line numbers, occurrence counts, regular expressions, fuzzy matching, or syntax awareness.
+- **Literal anchors only.** No line numbers, numbered occurrences, regular expressions, fuzzy matching, or syntax awareness. The only relative address is an end anchor's next occurrence after its start.
 - **A started call runs to completion.** Cancellation requests are ignored, so a write is never abandoned midway.
 
 ## Development

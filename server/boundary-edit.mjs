@@ -331,44 +331,67 @@ function blockStats(text) {
     bytes: Buffer.byteLength(text, "utf8")
   };
 }
-function resolveEndpoint(text, endpoint, selector, startAt) {
-  const anchor = endpoint.text;
+function checkAnchor(anchor, selector, startAt) {
   if (!anchor.length) throw new BoundaryError({ selector, kind: "empty", anchor, startAt });
   if (Buffer.from(anchor, "utf8").toString("utf8") !== anchor) {
     throw new BoundaryError({ selector, kind: "invalid UTF-8", anchor, startAt });
   }
+}
+function matches(text, anchor) {
   const candidates = [];
-  let count = 0;
-  for (const at2 of occurrences(text, anchor)) {
-    count++;
-    if (candidates.length < 5) candidates.push({ at: at2 });
+  let matchCount = 0;
+  for (const at of occurrences(text, anchor)) {
+    matchCount++;
+    if (candidates.length < 5) candidates.push({ at });
     else break;
   }
-  const at = candidates[0]?.at;
+  return { candidates, matchCount, countExact: matchCount <= 5 };
+}
+function uniqueMatch(text, anchor, selector, startAt) {
+  checkAnchor(anchor, selector, startAt);
+  const found = matches(text, anchor);
+  const at = found.candidates[0]?.at;
   if (at === void 0) throw new BoundaryError({ selector, kind: "missing", anchor, startAt });
-  if (count > 1) {
+  if (found.matchCount > 1) {
+    throw new BoundaryError({ selector, kind: "ambiguous", anchor, ...found, startAt });
+  }
+  return at;
+}
+function nextMatch(text, anchor, boundary, startAt) {
+  checkAnchor(anchor, "end", startAt);
+  const at = text.indexOf(anchor, Math.max(0, boundary - anchor.length + 1));
+  if (at === -1) {
+    const found = matches(text, anchor);
+    const kind2 = found.matchCount ? "missing after start" : "missing";
+    throw new BoundaryError({ selector: "end", kind: kind2, anchor, ...found, startAt });
+  }
+  if (at < boundary) {
     throw new BoundaryError({
-      selector,
-      kind: "ambiguous",
+      selector: "end",
+      kind: "overlaps start",
       anchor,
-      matchCount: count,
-      countExact: count <= 5,
-      candidates,
+      matchCount: 1,
+      candidates: [{ at }],
       startAt
     });
   }
-  return at + (endpoint.side === "after" ? anchor.length : 0);
+  return at;
+}
+function position(at, { text, side }) {
+  return at + (side === "after" ? text.length : 0);
 }
 function resolveRange(text, { start, end }) {
-  const from = resolveEndpoint(text, start, "start");
-  const to = resolveEndpoint(text, end, "end", from);
+  const startAt = uniqueMatch(text, start.text, "start");
+  const from = position(startAt, start);
+  const endAt = end.occurrence === "next" ? nextMatch(text, end.text, startAt + start.text.length, from) : uniqueMatch(text, end.text, "end", from);
+  const to = position(endAt, end);
   if (to < from) {
     throw new BoundaryError({
       selector: "end",
       kind: "reversed",
       anchor: end.text,
       matchCount: 1,
-      candidates: [{ at: to - (end.side === "after" ? end.text.length : 0) }],
+      candidates: [{ at: endAt }],
       startAt: from
     });
   }
@@ -511,7 +534,17 @@ function advice(error) {
     case "ambiguous":
       return [
         `${error.countExact ? "" : "At least "}${error.matchCount} matches (${error.countExact ? "exact total" : "search stopped"}); showing ${error.candidates.length}.`,
-        `Use a more distinctive ${error.selector} anchor, including adjacent literal content if needed.`
+        `Use a more distinctive ${error.selector} anchor, including adjacent literal content if needed${error.selector === "end" ? `, or set "occurrence": "next" on it to take the first occurrence after the start anchor's text` : ""}.`
+      ];
+    case "missing after start":
+      return [
+        `${error.countExact ? "" : "At least "}${error.matchCount} matches (${error.countExact ? "exact total" : "search stopped"}), none beginning after the start anchor's text; showing ${error.candidates.length}.`,
+        `With "occurrence": "next" the end anchor must begin after the start anchor's text. Check which of the two anchors is wrong.`
+      ];
+    case "overlaps start":
+      return [
+        "The first occurrence shares characters with the end of the start anchor's text, so it cannot follow it, and a later occurrence is not chosen in its place.",
+        "Use an end anchor that begins after the start anchor's text, such as one without the shared characters."
       ];
     case "invalid UTF-8":
       return [
@@ -1172,7 +1205,7 @@ ${problems.map((problem) => `- ${problem}`).join("\n")}`
 }
 
 // src/tools/guidance.ts
-var matching = `Both endpoints use globally unique literal text and a before/after side. A side is an exact character position, never snapped to a line boundary: after "BEGIN" is before that line's line break, so the span would start with it. To select the whole lines between marker lines BEGIN and END, use start {"text": "BEGIN\\n", "side": "after"} and end {"text": "END", "side": "before"}. The selected span is half-open. Matching is case-sensitive, including whitespace and line endings (\\r\\n in CRLF files).`;
+var matching = `Both endpoints use literal text and a before/after side. Each text must be globally unique, except an end with "occurrence": "next", which uses the first occurrence after the start anchor's text. A side is an exact character position, never snapped to a line boundary: after "BEGIN" is before that line's line break, so the span would start with it. To select the whole lines between marker lines BEGIN and END, use start {"text": "BEGIN\\n", "side": "after"} and end {"text": "END", "side": "before"}. The selected span is half-open. Matching is case-sensitive, including whitespace and line endings (\\r\\n in CRLF files).`;
 var instructions = "Prefer boundary_edit for replacing or deleting substantial regions when expressing their boundaries is simpler than reproducing their old contents; use ordinary editing for small, exact substitutions. Use one edits array per file: all endpoints resolve against the original content. Supply exactly the replacement wanted, including any whitespace or terminators inside the selected span; context anchors outside that span remain untouched. Use boundary_read when known start/end content identifies the region to inspect, or to validate uncertain boundaries before a substantial boundary_edit; reading first is optional.";
 
 // src/tools/inputs.ts
@@ -1181,24 +1214,37 @@ var pathSchema = {
   minLength: 1,
   description: "Existing UTF-8 file. Prefer an absolute path. A relative path resolves against the session's workspace root, not a subdirectory or worktree you have moved into, and fails when no single root is known. Supports ~/ and a leading @."
 };
-var endpointSchema = {
-  type: "object",
-  properties: {
-    text: {
-      type: "string",
-      minLength: 1,
-      description: "Globally unique literal content, inline or multiline, including exact whitespace and line endings. To put a boundary at the start of the line after this text, include the line break in the text."
+var exact = "inline or multiline, including exact whitespace and line endings";
+var lineBreak = "To put a boundary at the start of the line after this text, include the line break in the text.";
+function endpointSchema(text, more = {}) {
+  return {
+    type: "object",
+    properties: {
+      text: { type: "string", minLength: 1, description: text },
+      side: {
+        type: "string",
+        enum: ["before", "after"],
+        description: `Character position immediately before or after the entire matched text, never snapped to a line boundary: after "BEGIN" is before that line's own line break.`
+      },
+      ...more
     },
-    side: {
-      type: "string",
-      enum: ["before", "after"],
-      description: `Character position immediately before or after the entire matched text, never snapped to a line boundary: after "BEGIN" is before that line's own line break.`
+    required: ["text", "side"],
+    additionalProperties: false
+  };
+}
+var selectorProperties = {
+  start: endpointSchema(`Globally unique literal content, ${exact}. ${lineBreak}`),
+  end: endpointSchema(
+    `Literal content, ${exact}; globally unique unless occurrence is "next". ${lineBreak}`,
+    {
+      occurrence: {
+        type: "string",
+        enum: ["unique", "next"],
+        description: `"unique" (the default): the text must occur exactly once in the file. "next": use the first occurrence that begins after the start anchor's text, for a generic end such as the next closing-brace line or the next heading. The first match wins, so include the exact indentation of the line you mean; an occurrence that shares characters with the end of the start anchor's text is an error.`
+      }
     }
-  },
-  required: ["text", "side"],
-  additionalProperties: false
+  )
 };
-var selectorProperties = { start: endpointSchema, end: endpointSchema };
 
 // src/tools/boundary-edit.ts
 var editSchema = {

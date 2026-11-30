@@ -32,6 +32,8 @@ Each folder under `src/` is one layer, and `biome.json` rejects an import that c
 
 What a model is told about the tools lives in `tools/` as well: the tool descriptions, the schema descriptions, and the server's `instructions`. MCP has no other channel for usage guidance, and whether a harness shows `instructions` to the model is not established, so anything a model must know belongs in the tool and schema descriptions. Models can anchor on a marker line without its line break, which joins lines in the edit; the tool descriptions carry a worked whole-line example for that reason.
 
+An end anchor may resolve to its next occurrence after the start anchor only when the call asks for it, and both tools resolve a range through the same function. Global uniqueness is what turns a wrong anchor into an error, so it stays the default: an end that does not match where the model believes it does would otherwise select through to a later occurrence and be overwritten. For the same reason an occurrence crossing the end of the start anchor's match is an error and is not skipped. The start anchor has no relative mode.
+
 Each input rule is stated once, in the JSON Schema objects beside the tools. The client receives those objects, and `schema.ts` validates arguments against the same objects, so a new rule needs a schema keyword that `schema.ts` supports rather than a second check in code.
 
 ## Per-call resolution

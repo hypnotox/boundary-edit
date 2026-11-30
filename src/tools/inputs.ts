@@ -8,24 +8,39 @@ export const pathSchema: JsonSchema = {
     "Existing UTF-8 file. Prefer an absolute path. A relative path resolves against the session's workspace root, not a subdirectory or worktree you have moved into, and fails when no single root is known. Supports ~/ and a leading @.",
 };
 
-const endpointSchema: JsonSchema = {
-  type: "object",
-  properties: {
-    text: {
-      type: "string",
-      minLength: 1,
-      description:
-        "Globally unique literal content, inline or multiline, including exact whitespace and line endings. To put a boundary at the start of the line after this text, include the line break in the text.",
-    },
-    side: {
-      type: "string",
-      enum: ["before", "after"],
-      description:
-        'Character position immediately before or after the entire matched text, never snapped to a line boundary: after "BEGIN" is before that line\'s own line break.',
-    },
-  },
-  required: ["text", "side"],
-  additionalProperties: false,
-};
+const exact = "inline or multiline, including exact whitespace and line endings";
+const lineBreak =
+  "To put a boundary at the start of the line after this text, include the line break in the text.";
 
-export const selectorProperties = { start: endpointSchema, end: endpointSchema };
+function endpointSchema(text: string, more: Record<string, JsonSchema> = {}): JsonSchema {
+  return {
+    type: "object",
+    properties: {
+      text: { type: "string", minLength: 1, description: text },
+      side: {
+        type: "string",
+        enum: ["before", "after"],
+        description:
+          'Character position immediately before or after the entire matched text, never snapped to a line boundary: after "BEGIN" is before that line\'s own line break.',
+      },
+      ...more,
+    },
+    required: ["text", "side"],
+    additionalProperties: false,
+  };
+}
+
+export const selectorProperties = {
+  start: endpointSchema(`Globally unique literal content, ${exact}. ${lineBreak}`),
+  end: endpointSchema(
+    `Literal content, ${exact}; globally unique unless occurrence is "next". ${lineBreak}`,
+    {
+      occurrence: {
+        type: "string",
+        enum: ["unique", "next"],
+        description:
+          '"unique" (the default): the text must occur exactly once in the file. "next": use the first occurrence that begins after the start anchor\'s text, for a generic end such as the next closing-brace line or the next heading. The first match wins, so include the exact indentation of the line you mean; an occurrence that shares characters with the end of the start anchor\'s text is an error.',
+      },
+    },
+  ),
+};

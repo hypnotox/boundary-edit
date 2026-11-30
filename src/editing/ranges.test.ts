@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   BoundaryError,
   blockStats,
+  type EndEndpoint,
   type Endpoint,
   replaceRanges,
   resolveRange,
@@ -10,8 +11,13 @@ import {
 
 const beforeText = (text: string): Endpoint => ({ text, side: "before" });
 const afterText = (text: string): Endpoint => ({ text, side: "after" });
-const range = (start: Endpoint, end: Endpoint) => ({ start, end });
-const edit = (start: Endpoint, end: Endpoint, replacement: string) => ({ start, end, replacement });
+const next = (end: Endpoint): EndEndpoint => ({ ...end, occurrence: "next" });
+const range = (start: Endpoint, end: EndEndpoint) => ({ start, end });
+const edit = (start: Endpoint, end: EndEndpoint, replacement: string) => ({
+  start,
+  end,
+  replacement,
+});
 
 function replaced(text: string, edits: Parameters<typeof replaceRanges>[1]) {
   const result = replaceRanges(text, edits);
@@ -104,6 +110,72 @@ describe("exact boundary model", () => {
       const result = resolveRanges("END aaa END", [selectors])[0];
       expect(result?.error?.kind).toBe("ambiguous");
     }
+  });
+});
+
+describe("next-occurrence end anchors", () => {
+  const classText = "class A {\n  one() {\n    1;\n  }\n\n  two() {\n    2;\n  }\n}\n";
+  const selected = (text: string, start: Endpoint, end: EndEndpoint) => {
+    const result = resolveRange(text, range(start, end));
+    return text.slice(result.from, result.to);
+  };
+  const failure = (text: string, start: Endpoint, end: EndEndpoint) =>
+    resolveRanges(text, [range(start, end)])[0]?.error;
+
+  it("takes the first occurrence after the start, where the default reports ambiguity", () => {
+    const start = afterText("  two() {\n");
+    expect(selected(classText, start, next(beforeText("  }\n")))).toBe("    2;\n");
+    expect(selected(classText, start, next(afterText("  }\n")))).toBe("    2;\n  }\n");
+    for (const end of [beforeText("  }\n"), { ...beforeText("  }\n"), occurrence: "unique" }]) {
+      expect(failure(classText, start, end as EndEndpoint)?.kind).toBe("ambiguous");
+    }
+  });
+
+  it("searches from the end of the start anchor's text, whichever side the start uses", () => {
+    const text = "## A\nx\n## B\ny\n## C\nz\n";
+    for (const start of [beforeText("## B"), afterText("## B")]) {
+      const result = resolveRange(text, range(start, next(beforeText("## "))));
+      expect(result.to).toBe(text.indexOf("## C"));
+    }
+    // The same text as the start anchor: its own match is not the next one.
+    const repeated = "first ## B\nsecond ## B\n";
+    expect(failure(repeated, beforeText("first ## B"), next(afterText("## B")))).toBeUndefined();
+    expect(selected(repeated, beforeText("first ## B"), next(afterText("## B")))).toBe(
+      repeated.trimEnd(),
+    );
+  });
+
+  it("rejects an occurrence that crosses the end of the start anchor's text instead of skipping it", () => {
+    const text = "function a() {\n}\n\nfunction b() {\n  two();\n}\n";
+    const start = afterText("function a() {\n");
+    expect(failure(text, start, next(beforeText("\n}\n")))).toMatchObject({
+      kind: "overlaps start",
+      candidates: [{ at: text.indexOf("\n}\n") }],
+    });
+    expect(selected(text, start, next(beforeText("}\n")))).toBe("");
+  });
+
+  it("distinguishes an end found only before the start from one found nowhere", () => {
+    const start = afterText("  two() {\n");
+    expect(failure(classText, start, next(beforeText("one()")))).toMatchObject({
+      kind: "missing after start",
+      matchCount: 1,
+      candidates: [{ at: classText.indexOf("one()") }],
+    });
+    expect(failure(classText, start, next(beforeText("three()")))?.kind).toBe("missing");
+    expect(failure(classText, beforeText("  }\n"), next(beforeText("}\n")))?.selector).toBe(
+      "start",
+    );
+  });
+
+  it("lets ranges of one batch share a generic end", () => {
+    const end = next(beforeText("  }\n"));
+    expect(
+      replaced(classText, [
+        edit(afterText("  one() {\n"), end, "    10;\n"),
+        edit(afterText("  two() {\n"), end, "    20;\n"),
+      ]),
+    ).toBe("class A {\n  one() {\n    10;\n  }\n\n  two() {\n    20;\n  }\n}\n");
   });
 });
 

@@ -11,7 +11,17 @@ function advice(error: BoundaryError) {
     case "ambiguous":
       return [
         `${error.countExact ? "" : "At least "}${error.matchCount} matches (${error.countExact ? "exact total" : "search stopped"}); showing ${error.candidates.length}.`,
-        `Use a more distinctive ${error.selector} anchor, including adjacent literal content if needed.`,
+        `Use a more distinctive ${error.selector} anchor, including adjacent literal content if needed${error.selector === "end" ? ', or set "occurrence": "next" on it to take the first occurrence after the start anchor\'s text' : ""}.`,
+      ];
+    case "missing after start":
+      return [
+        `${error.countExact ? "" : "At least "}${error.matchCount} matches (${error.countExact ? "exact total" : "search stopped"}), none beginning after the start anchor's text; showing ${error.candidates.length}.`,
+        'With "occurrence": "next" the end anchor must begin after the start anchor\'s text. Check which of the two anchors is wrong.',
+      ];
+    case "overlaps start":
+      return [
+        "The first occurrence shares characters with the end of the start anchor's text, so it cannot follow it, and a later occurrence is not chosen in its place.",
+        "Use an end anchor that begins after the start anchor's text, such as one without the shared characters.",
       ];
     case "invalid UTF-8":
       return [
