@@ -74,7 +74,7 @@ const endpointSchema: JsonSchema = {
       type: "string",
       enum: ["before", "after"],
       description:
-        "Character position immediately before or after the entire matched text, never snapped to a line boundary: after \"BEGIN\" is before that line's own line break.",
+        'Character position immediately before or after the entire matched text, never snapped to a line boundary: after "BEGIN" is before that line\'s own line break.',
     },
   },
   required: ["text", "side"],

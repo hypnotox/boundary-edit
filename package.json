@@ -35,11 +35,14 @@
   "scripts": {
     "bundle": "node scripts/bundle.ts",
     "bundle:check": "node scripts/bundle.ts --check",
+    "format": "biome check --linter-enabled=false --write",
+    "format:check": "biome check --linter-enabled=false",
     "test": "vitest run",
     "typecheck": "tsc --noEmit",
-    "check": "npm run typecheck && npm run bundle:check && npm test && claude plugin validate . && agy plugin validate ."
+    "check": "npm run format:check && npm run typecheck && npm run bundle:check && npm test && claude plugin validate . && agy plugin validate ."
   },
   "devDependencies": {
+    "@biomejs/biome": "*",
     "@types/node": "*",
     "diff": "9.0.0",
     "esbuild": "0.28.2",

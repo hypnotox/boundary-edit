@@ -37,7 +37,14 @@ function connect(run: ServedTool["run"], rootsTimeoutMs = 40) {
     run,
   };
   const done = serve(
-    { name: "test", version: "0", instructions: "", tools: [tool], experimental: {}, rootsTimeoutMs },
+    {
+      name: "test",
+      version: "0",
+      instructions: "",
+      tools: [tool],
+      experimental: {},
+      rootsTimeoutMs,
+    },
     input,
     output,
   );
@@ -45,7 +52,8 @@ function connect(run: ServedTool["run"], rootsTimeoutMs = 40) {
     done,
     raw: (text: string) => void input.write(text),
     onWire: (listener: (chunk: string) => void) => void output.on("data", listener),
-    send: (message: object) => void input.write(`${JSON.stringify({ jsonrpc: "2.0", ...message })}\n`),
+    send: (message: object) =>
+      void input.write(`${JSON.stringify({ jsonrpc: "2.0", ...message })}\n`),
     next: () =>
       new Promise<Reply>((resolve) => {
         const ready = received.shift();
@@ -89,7 +97,10 @@ describe("MCP stdio server", () => {
   });
 
   it("ends a message at a line feed only, and keeps its replies on one line for any reader", async () => {
-    const client = start(async (input) => ({ text: (input as { value: string }).value, isError: false }));
+    const client = start(async (input) => ({
+      text: (input as { value: string }).value,
+      isError: false,
+    }));
     let wire = "";
     client.onWire((chunk) => (wire += chunk));
     const value = "a\u2028b\u2029c\rd";
@@ -138,7 +149,10 @@ describe("MCP stdio server", () => {
       throw new Error("boom");
     });
     client.call(1);
-    expect((await client.next()).result).toMatchObject({ isError: true, content: [{ text: "boom" }] });
+    expect((await client.next()).result).toMatchObject({
+      isError: true,
+      content: [{ text: "boom" }],
+    });
   });
 
   it("does not ask a client without the roots capability", async () => {
@@ -164,7 +178,10 @@ describe("MCP stdio server", () => {
     const asked = await client.next();
     expect(asked.method).toBe("roots/list");
     const here = process.cwd();
-    client.send({ id: asked.id, result: { roots: [{ uri: pathToFileURL(here).href }, { uri: "https://example.invalid/x" }] } });
+    client.send({
+      id: asked.id,
+      result: { roots: [{ uri: pathToFileURL(here).href }, { uri: "https://example.invalid/x" }] },
+    });
     expect(JSON.parse(text(await client.next()))).toEqual([here]);
     // A real answer is kept until the client announces a change.
     client.call(4);

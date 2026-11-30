@@ -83,7 +83,18 @@ describe("plugin manifests", () => {
       name: server,
       license: "AGPL-3.0-only",
     });
-    const permitted = ["$schema", "name", "version", "description", "author", "homepage", "repository", "license", "keywords", "extensions"];
+    const permitted = [
+      "$schema",
+      "name",
+      "version",
+      "description",
+      "author",
+      "homepage",
+      "repository",
+      "license",
+      "keywords",
+      "extensions",
+    ];
     expect(Object.keys(plugin).filter((key) => !permitted.includes(key))).toEqual([]);
     expect(await json(".agents/plugins/marketplace.json")).toEqual({
       name: server,
@@ -123,7 +134,16 @@ describe("package", () => {
     // npm runs lifecycle scripts on install, and when it installs a Git
     // dependency (OpenCode's route) any of these names, `build` included,
     // makes it install the development dependencies and prepare the package.
-    for (const hook of ["preinstall", "install", "postinstall", "build", "prepublish", "prepare", "prepack", "postpack"]) {
+    for (const hook of [
+      "preinstall",
+      "install",
+      "postinstall",
+      "build",
+      "prepublish",
+      "prepare",
+      "prepack",
+      "postpack",
+    ]) {
       expect(manifest.scripts).not.toHaveProperty(hook);
     }
     expect(manifest.version).toMatch(/^\d+\.\d+\.\d+$/);
@@ -135,7 +155,8 @@ describe("package", () => {
     const { devDependencies } = await json("package.json");
     expect(devDependencies.diff).toMatch(/^\d+\.\d+\.\d+$/);
     expect(devDependencies.esbuild).toMatch(/^\d+\.\d+\.\d+$/);
-    for (const name of ["@types/node", "typescript", "vitest"]) expect(devDependencies[name]).toBe("*");
+    for (const name of ["@biomejs/biome", "@types/node", "typescript", "vitest"])
+      expect(devDependencies[name]).toBe("*");
     expect(await readFile(join(root, ".npmrc"), "utf8")).toBe("package-lock=false\n");
     expect(await exists("package-lock.json")).toBe(false);
   });
@@ -161,7 +182,9 @@ describe("package", () => {
       expect(paths).toContain(path);
     }
     expect(
-      paths.filter((path) => /^(src|scripts|tests|docs|node_modules|\.awf|\.agents\/skills|\.claude\/)|^awf$/.test(path)),
+      paths.filter((path) =>
+        /^(src|scripts|tests|docs|node_modules|\.awf|\.agents\/skills|\.claude\/)|^awf$/.test(path),
+      ),
     ).toEqual([]);
   });
 
@@ -170,7 +193,9 @@ describe("package", () => {
   it("runs from node_modules through the packed files alone", async () => {
     const scratch = await mkdtemp(join(tmpdir(), "boundary-edit-pack-"));
     try {
-      const { stdout } = await exec("npm", ["pack", "--json", "--pack-destination", scratch], { cwd: root });
+      const { stdout } = await exec("npm", ["pack", "--json", "--pack-destination", scratch], {
+        cwd: root,
+      });
       const [{ filename }] = JSON.parse(stdout) as [{ filename: string }];
       const installed = join(scratch, "node_modules", "boundary-edit");
       await mkdir(installed, { recursive: true });
@@ -183,12 +208,16 @@ describe("package", () => {
           return { dispose() {} };
         } } });
         console.log(JSON.stringify(entry.command));`;
-      const registered = await exec(process.execPath, ["--input-type=module", "-e", probe], { cwd: scratch });
+      const registered = await exec(process.execPath, ["--input-type=module", "-e", probe], {
+        cwd: scratch,
+      });
       const [command, script] = JSON.parse(registered.stdout) as [string, string];
       expect(command).toBe("node");
       expect(script).toBe(join(installed, bundle));
       const child = spawn(process.execPath, [script], { cwd: scratch });
-      const reply = new Promise<string>((done) => child.stdout.once("data", (chunk) => done(String(chunk))));
+      const reply = new Promise<string>((done) =>
+        child.stdout.once("data", (chunk) => done(String(chunk))),
+      );
       child.stdin.write(`${JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list" })}\n`);
       const tools = JSON.parse(await reply).result.tools as { name: string }[];
       child.stdin.end();

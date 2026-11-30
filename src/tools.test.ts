@@ -92,13 +92,16 @@ describe("boundary tools against real files", () => {
   it("behaves as the descriptions' whole-line example says", async () => {
     await fs.writeFile(path, "alpha\nBEGIN\none\ntwo\nEND\nomega\n");
     const lines = { start: after("BEGIN\n"), end: before("END") };
-    expect((await read({ ranges: [lines] })).text).toContain("[3:1, 5:1) | 2 lines, 8 bytes | complete\none\ntwo\n");
+    expect((await read({ ranges: [lines] })).text).toContain(
+      "[3:1, 5:1) | 2 lines, 8 bytes | complete\none\ntwo\n",
+    );
     expect((await edit({ edits: [{ ...lines, replacement: "replaced\n" }] })).isError).toBe(false);
     expect(await content()).toBe("alpha\nBEGIN\nreplaced\nEND\nomega\n");
 
     await edit({ edits: [{ start: after("BEGIN"), end: before("END"), replacement: "joined" }] });
     expect(await content()).toBe("alpha\nBEGINjoinedEND\nomega\n");
-    for (const tool of tools) expect(tool.description).toContain('{"text": "BEGIN\\n", "side": "after"}');
+    for (const tool of tools)
+      expect(tool.description).toContain('{"text": "BEGIN\\n", "side": "after"}');
   });
 
   it("skips writing a byte-identical result", async () => {
@@ -168,11 +171,16 @@ describe("boundary tools against real files", () => {
 
   it("keeps a whole-response ceiling for many ranges and for large edits without truncating the write", async () => {
     await fs.writeFile(path, `START\n${"x\n".repeat(500)}END`);
-    const many = await read({ ranges: Array.from({ length: 100 }, () => selectors), maxLines: "all" });
+    const many = await read({
+      ranges: Array.from({ length: 100 }, () => selectors),
+      maxLines: "all",
+    });
     expect(Buffer.byteLength(many.text)).toBeLessThanOrEqual(8192);
     expect(many.text).toContain("Output ceiling reached");
     await fs.writeFile(path, original);
-    const replacement = Array.from({ length: 2000 }, (_, index) => `generated line ${index}`).join("\n");
+    const replacement = Array.from({ length: 2000 }, (_, index) => `generated line ${index}`).join(
+      "\n",
+    );
     const large = await edit({ edits: [{ ...selectors, replacement }] });
     expect(large.isError).toBe(false);
     expect(Buffer.byteLength(large.text)).toBeLessThanOrEqual(8192);
@@ -295,7 +303,9 @@ describe("boundary tools against real files", () => {
       expect(result.isError).toBe(true);
       expect(result.text).toContain("Invalid arguments for boundary_edit.");
       expect(result.text).toContain("arguments.edits[0].start.text: must not be empty");
-      expect(result.text).toContain('arguments.edits[0].start.side: must be one of "before", "after"');
+      expect(result.text).toContain(
+        'arguments.edits[0].start.side: must be one of "before", "after"',
+      );
       expect(result.text).toContain("arguments.edits[0].replacement: is required");
       expect(result.text).toContain("arguments.edits[0].extra: is not a known property");
       expect(writes).not.toHaveBeenCalled();
@@ -452,7 +462,10 @@ describe("boundary tools against real files", () => {
     });
 
     it("refuses when no entry covers the target or the covering access is not write", async () => {
-      const elsewhere = { path: { type: "path", path: join(directory, "elsewhere") }, access: "write" };
+      const elsewhere = {
+        path: { type: "path", path: join(directory, "elsewhere") },
+        access: "write",
+      };
       expect((await edit({}, withMeta(profile([elsewhere])))).isError).toBe(true);
       expect((await edit({}, withMeta(profile([])))).isError).toBe(true);
       for (const access of ["none", "deny", undefined]) {
@@ -464,7 +477,10 @@ describe("boundary tools against real files", () => {
 
     it("lets the entry without write access win a tie, in either order", async () => {
       const readOnly = { path: { type: "path", path: directory }, access: "read" };
-      for (const entries of [[workspace(), readOnly], [readOnly, workspace()]]) {
+      for (const entries of [
+        [workspace(), readOnly],
+        [readOnly, workspace()],
+      ]) {
         expect((await edit({}, withMeta(profile(entries)))).isError).toBe(true);
       }
       expect(await content()).toBe(original);
@@ -491,10 +507,15 @@ describe("boundary tools against real files", () => {
         await fs.writeFile(path, original);
         vi.unstubAllEnvs();
       }
-      const unplacedWrite = { path: { type: "special", value: { kind: "project_roots" } }, access: "write" };
+      const unplacedWrite = {
+        path: { type: "special", value: { kind: "project_roots" } },
+        access: "write",
+      };
       expect((await edit({}, withMeta(profile([root, unplacedWrite])))).isError).toBe(true);
       const unplacedRead = { path: { type: "glob_pattern", pattern: "**" }, access: "read" };
-      expect((await edit({}, withMeta(profile([root, workspace(), unplacedRead])))).isError).toBe(false);
+      expect((await edit({}, withMeta(profile([root, workspace(), unplacedRead])))).isError).toBe(
+        false,
+      );
     });
 
     it("does not limit writes without a restricted profile", async () => {

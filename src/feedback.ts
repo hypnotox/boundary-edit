@@ -69,7 +69,9 @@ export function boundedOutput(text: string) {
   const output = truncateHead(lines.join("\n"), previewLimits);
   const truncated = clipped || output.truncated;
   return {
-    text: output.content + (truncated ? "\n[Output truncated; read the file to inspect the rest.]" : ""),
+    text:
+      output.content +
+      (truncated ? "\n[Output truncated; read the file to inspect the rest.]" : ""),
     truncated,
   };
 }

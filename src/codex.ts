@@ -46,7 +46,9 @@ function entryPath(entry: PermissionEntry, target: string) {
 }
 
 function covers(directory: string, target: string) {
-  return target === directory || target.startsWith(directory.endsWith(sep) ? directory : directory + sep);
+  return (
+    target === directory || target.startsWith(directory.endsWith(sep) ? directory : directory + sep)
+  );
 }
 
 /**
@@ -58,7 +60,9 @@ function covers(directory: string, target: string) {
 export async function codexWriteDenial(meta: unknown, path: string) {
   const fileSystem = record(record(sandboxState(meta)?.permissionProfile)?.file_system);
   if (fileSystem?.type !== "restricted") return undefined;
-  const entries = Array.isArray(fileSystem.entries) ? (fileSystem.entries as PermissionEntry[]) : [];
+  const entries = Array.isArray(fileSystem.entries)
+    ? (fileSystem.entries as PermissionEntry[])
+    : [];
   const target = await canonicalPath(path);
   let decisive: { directory: string; access: string } | undefined;
   for (const entry of entries) {

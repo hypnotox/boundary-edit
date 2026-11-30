@@ -109,7 +109,10 @@ export function serve(options: ServerOptions, input: Readable, output: Writable)
         text: error instanceof Error ? error.message : String(error),
         isError: true,
       }));
-    send({ id, result: { content: [{ type: "text", text: result.text }], isError: result.isError } });
+    send({
+      id,
+      result: { content: [{ type: "text", text: result.text }], isError: result.isError },
+    });
   };
 
   const handle = (message: Message) => {
@@ -127,12 +130,15 @@ export function serve(options: ServerOptions, input: Readable, output: Writable)
       return;
     }
     if (method === "initialize") {
-      clientHasRoots = Boolean((params?.capabilities as Record<string, unknown> | undefined)?.roots);
+      clientHasRoots = Boolean(
+        (params?.capabilities as Record<string, unknown> | undefined)?.roots,
+      );
       const requested = params?.protocolVersion;
       send({
         id,
         result: {
-          protocolVersion: protocolVersions.find((version) => version === requested) ?? protocolVersions[0],
+          protocolVersion:
+            protocolVersions.find((version) => version === requested) ?? protocolVersions[0],
           capabilities: { tools: {}, experimental: options.experimental },
           serverInfo: { name: options.name, version: options.version },
           instructions: options.instructions,

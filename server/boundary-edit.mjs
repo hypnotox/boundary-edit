@@ -163,7 +163,10 @@ function serve(options, input, output) {
       text: error instanceof Error ? error.message : String(error),
       isError: true
     }));
-    send({ id, result: { content: [{ type: "text", text: result.text }], isError: result.isError } });
+    send({
+      id,
+      result: { content: [{ type: "text", text: result.text }], isError: result.isError }
+    });
   };
   const handle = (message) => {
     const { id, method, params } = message;
@@ -180,7 +183,9 @@ function serve(options, input, output) {
       return;
     }
     if (method === "initialize") {
-      clientHasRoots = Boolean(params?.capabilities?.roots);
+      clientHasRoots = Boolean(
+        params?.capabilities?.roots
+      );
       const requested = params?.protocolVersion;
       send({
         id,
@@ -939,13 +944,17 @@ function kind(value) {
 }
 function validate(schema, value, at = "arguments") {
   if (schema.anyOf) {
-    return schema.anyOf.some((option) => validate(option, value, at).length === 0) ? [] : [`${at}: ${schema.description ? "must match its description" : "has an unsupported value"} (got ${kind(value)})`];
+    return schema.anyOf.some((option) => validate(option, value, at).length === 0) ? [] : [
+      `${at}: ${schema.description ? "must match its description" : "has an unsupported value"} (got ${kind(value)})`
+    ];
   }
   if (schema.enum) {
     return schema.enum.includes(value) ? [] : [`${at}: must be one of ${schema.enum.map((option) => JSON.stringify(option)).join(", ")}`];
   }
   if (schema.type && kind(value) !== schema.type) {
-    return [`${at}: must be ${schema.type === "array" ? "an array" : schema.type === "object" ? "an object" : `a${schema.type === "integer" ? "n" : ""} ${schema.type}`} (got ${kind(value)})`];
+    return [
+      `${at}: must be ${schema.type === "array" ? "an array" : schema.type === "object" ? "an object" : `a${schema.type === "integer" ? "n" : ""} ${schema.type}`} (got ${kind(value)})`
+    ];
   }
   const problems = [];
   if (typeof value === "string" && schema.minLength !== void 0 && value.length < schema.minLength) {
@@ -956,7 +965,9 @@ function validate(schema, value, at = "arguments") {
   }
   if (Array.isArray(value)) {
     if (schema.minItems !== void 0 && value.length < schema.minItems) {
-      problems.push(`${at}: must contain at least ${schema.minItems} item${schema.minItems === 1 ? "" : "s"}`);
+      problems.push(
+        `${at}: must contain at least ${schema.minItems} item${schema.minItems === 1 ? "" : "s"}`
+      );
     }
     if (schema.items) {
       for (const [index, item] of value.entries()) {
@@ -971,7 +982,8 @@ function validate(schema, value, at = "arguments") {
     for (const [name, field] of Object.entries(fields)) {
       const property = schema.properties && Object.hasOwn(schema.properties, name) ? schema.properties[name] : void 0;
       if (property) problems.push(...validate(property, field, `${at}.${name}`));
-      else if (schema.additionalProperties === false) problems.push(`${at}.${name}: is not a known property`);
+      else if (schema.additionalProperties === false)
+        problems.push(`${at}.${name}: is not a known property`);
     }
   }
   return problems;

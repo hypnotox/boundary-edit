@@ -28,7 +28,10 @@ class Client {
   private nextId = 0;
   readonly exited: Promise<number | null>;
 
-  constructor(cwd: string, private roots?: string[]) {
+  constructor(
+    cwd: string,
+    private roots?: string[],
+  ) {
     this.child = spawn(process.execPath, [bundle], { cwd });
     this.exited = new Promise((done) => this.child.on("exit", done));
     createInterface({ input: this.child.stdout }).on("line", (line) => {
@@ -38,7 +41,9 @@ class Client {
         if (message.method === "roots/list") {
           this.write({
             id: message.id,
-            result: { roots: (this.roots ?? []).map((root) => ({ uri: pathToFileURL(root).href })) },
+            result: {
+              roots: (this.roots ?? []).map((root) => ({ uri: pathToFileURL(root).href })),
+            },
           });
         }
         return;
@@ -128,7 +133,10 @@ describe("bundled MCP server over stdio", () => {
     const client = start(repository);
     await client.initialize();
     const tools = (await client.request("tools/list")).result?.tools;
-    expect(tools.map((tool: { name: string }) => tool.name)).toEqual(["boundary_edit", "boundary_read"]);
+    expect(tools.map((tool: { name: string }) => tool.name)).toEqual([
+      "boundary_edit",
+      "boundary_read",
+    ]);
     expect(tools[0].inputSchema.required).toEqual(["path", "edits"]);
     expect(tools[0].annotations.readOnlyHint).toBe(false);
     expect(tools[1].annotations.readOnlyHint).toBe(true);
@@ -153,7 +161,13 @@ describe("bundled MCP server over stdio", () => {
     // U+2028 travels unescaped in JSON; the request must still be one message.
     const separator = await client.call("boundary_edit", {
       path,
-      edits: [{ start: { text: "new", side: "before" }, end: { text: "new", side: "after" }, replacement: "a\u2028b" }],
+      edits: [
+        {
+          start: { text: "new", side: "before" },
+          end: { text: "new", side: "after" },
+          replacement: "a\u2028b",
+        },
+      ],
     });
     expect(separator.isError).toBe(false);
     expect(await fs.readFile(path, "utf8")).toBe("prefix\na\u2028b\nsuffix\n");
@@ -200,7 +214,11 @@ describe("bundled MCP server over stdio", () => {
     expect(refused.isError).toBe(true);
     expect(refused.text).toContain("does not allow writing");
     expect(await fs.readFile(path, "utf8")).toBe(original);
-    const read = await client.call("boundary_read", { path: "target.txt", ranges: [selectors] }, meta([root]));
+    const read = await client.call(
+      "boundary_read",
+      { path: "target.txt", ranges: [selectors] },
+      meta([root]),
+    );
     expect(read.isError).toBe(false);
     const allowed = await client.call(
       "boundary_edit",
