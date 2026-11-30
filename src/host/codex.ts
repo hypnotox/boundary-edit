@@ -7,7 +7,7 @@ import { canonicalPath } from "./files.js";
 export const codexCapabilities = { "codex/sandbox-state": {}, "codex/sandbox-state-meta": {} };
 
 interface PermissionEntry {
-  path?: { type?: string; path?: string; value?: { kind?: string } };
+  path?: { type?: string; path?: unknown; value?: { kind?: string } };
   access?: string;
 }
 
@@ -35,7 +35,13 @@ export function codexSandboxCwd(meta: unknown) {
 }
 
 function entryPath(entry: PermissionEntry, target: string) {
-  if (entry.path?.type === "path") return entry.path.path;
+  if (entry.path?.type === "path") {
+    if (typeof entry.path.path === "string") return entry.path.path;
+    // The entry may protect anything, so nothing is known to be writable.
+    throw new Error(
+      "Codex's permission profile has a path entry without a usable path, so whether writing is allowed here is unknown.",
+    );
+  }
   if (entry.path?.type !== "special") return undefined;
   const kind = entry.path.value?.kind;
   if (kind === "root") return parse(target).root;
