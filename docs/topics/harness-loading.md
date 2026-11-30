@@ -9,6 +9,7 @@ paths:
   - ".claude-plugin/**"
   - ".agents/plugins/**"
   - "opencode/**"
+  - "assets/**"
   - "package.json"
   - "tests/package-shape.test.ts"
 ---
@@ -69,6 +70,14 @@ Do not derive the workspace from the server's working directory: in Codex, Antig
 - Plugin server names are not namespaced by plugin, so two plugins declaring the same server name collide. Claude Code and Antigravity do namespace them.
 - A tool annotated `readOnlyHint: true` runs without approval. Any other tool needs approval, which `codex exec` cannot give, so it fails there with "MCP tool call requires approval, but approval policy is never". A server the user defines under `mcp_servers` can set `default_tools_approval_mode = "approve"`. For a plugin-provided server, [Codex's MCP documentation](https://developers.openai.com/codex/mcp) describes the same key under `plugins."<plugin>@<marketplace>".mcp_servers.<server>`; that works for this plugin, and the README shows it.
 - Codex does not sandbox the server. The permission profile is passed for the server to honor. Known shapes: `file_system.type` is `restricted` with an `entries` list whose items pair a path (`{type: "path", path}` or `{type: "special", value: {kind}}` with kinds `root`, `slash_tmp`, `tmpdir`) with `access` `read` or `write`. Read-only mode has a single `root`/`read` entry. Workspace-write mode adds `write` for the workspace and temporary directories and narrower `read` entries for `.git`, `.agents`, `.codex`, and `.aws` inside it. The full-access shape is not established.
+
+## Icon
+
+`assets/icon.svg` is the source and `assets/icon.png` is rendered from it; after editing the SVG, run `rsvg-convert -w 1024 -h 1024 assets/icon.svg -o assets/icon.png`. The mark is the half-open span `[ … )` around a selection that starts and ends mid-line.
+
+- Claude Code ignores `icon` in `.claude-plugin/plugin.json`; Anthropic's plugin directory reads it, and takes a square PNG or JPEG of 512 to 2048 px under 2 MB, not SVG.
+- Codex reads `composerIcon` and `logo` from `extensions["com.openai"].interface` in the root `plugin.json`. OpenAI's plugin directory requires both. That object replaces the presentation Codex otherwise derives from the manifest, so it restates the name, descriptions, developer, category, and website. Paths must start with `./`.
+- Antigravity reads only a top-level `logo`, which its Marketplace requires. The Agent Plugins schema does not permit that field in the root `plugin.json`, and a separate `.antigravity-plugin/plugin.json` takes precedence over it and stops Antigravity from reading `mcp.json`. No logo is declared, so Antigravity shows a generic icon.
 
 ## Protocol behavior
 

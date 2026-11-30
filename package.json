@@ -15,6 +15,7 @@
   "files": [
     ".agents/plugins",
     ".claude-plugin",
+    "assets",
     "plugin.json",
     "mcp.json",
     "mcp_config.json",

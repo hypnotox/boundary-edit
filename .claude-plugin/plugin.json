@@ -8,6 +8,7 @@
   "homepage": "https://github.com/hypnotox/boundary-edit",
   "repository": "https://github.com/hypnotox/boundary-edit",
   "license": "AGPL-3.0-only",
+  "icon": "./assets/icon.png",
   "mcpServers": {
     "boundary-edit": {
       "command": "node",

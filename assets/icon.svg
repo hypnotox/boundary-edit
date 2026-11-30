@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+  <title>boundary-edit</title>
+  <!-- The half-open span [ … ) around a selection that starts and ends mid-line. -->
+  <rect width="512" height="512" rx="120" fill="#17696B"/>
+  <path fill="#F7F2E6" d="M96 112H176V160H144V352H176V400H96Z"/>
+  <path fill="#F7F2E6" d="M316 112H372C408 152 426 202 426 256S408 360 372 400H316C356 360 376 310 376 256S356 152 316 112Z"/>
+  <path fill="#FFB238" d="M224 176H320V288H256V336H192V224H224Z"/>
+</svg>

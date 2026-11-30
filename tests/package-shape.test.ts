@@ -114,6 +114,22 @@ describe("plugin manifests", () => {
     });
   });
 
+  it("points at a committed icon the plugin directories accept", async () => {
+    const icon = "./assets/icon.png";
+    expect((await json(".claude-plugin/plugin.json")).icon).toBe(icon);
+    expect((await json("plugin.json")).extensions["com.openai"].interface).toMatchObject({
+      composerIcon: icon,
+      logo: icon,
+    });
+    const png = await readFile(join(root, icon));
+    expect(png.subarray(1, 4).toString("latin1")).toBe("PNG");
+    const [width, height] = [png.readUInt32BE(16), png.readUInt32BE(20)];
+    expect(height).toBe(width);
+    // Claude's directory takes 512 to 2048 px on each side.
+    expect(width).toBeGreaterThanOrEqual(512);
+    expect(width).toBeLessThanOrEqual(2048);
+  });
+
   it("versions the Agent Plugins manifest with the package", async () => {
     expect((await json("plugin.json")).version).toBe((await json("package.json")).version);
   });
@@ -195,6 +211,7 @@ describe("package", () => {
       ".claude-plugin/plugin.json",
       ".claude-plugin/marketplace.json",
       ".agents/plugins/marketplace.json",
+      "assets/icon.png",
       "opencode/server.js",
       bundle,
       "package.json",

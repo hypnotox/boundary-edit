@@ -9,5 +9,20 @@
   },
   "homepage": "https://github.com/hypnotox/boundary-edit",
   "repository": "https://github.com/hypnotox/boundary-edit",
-  "license": "AGPL-3.0-only"
+  "license": "AGPL-3.0-only",
+  "extensions": {
+    "com.openai": {
+      "interface": {
+        "displayName": "boundary-edit",
+        "shortDescription": "Content-anchored file edits",
+        "longDescription": "Content-anchored boundary_edit and boundary_read file tools, served by one bundled MCP server.",
+        "developerName": "Josua Müller",
+        "category": "Productivity",
+        "websiteURL": "https://github.com/hypnotox/boundary-edit",
+        "brandColor": "#17696B",
+        "composerIcon": "./assets/icon.png",
+        "logo": "./assets/icon.png"
+      }
+    }
+  }
 }
