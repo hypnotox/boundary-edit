@@ -22,7 +22,7 @@ jobs:
         with:
           node-version: 20
       - name: Remember the oldest supported Node.js
-        run: echo "BOUNDARY_EDIT_NODE=$(command -v node)" >> "$GITHUB_ENV"
+        run: echo "OLDEST_NODE=$(command -v node)" >> "$GITHUB_ENV"
       - name: Setup current Node.js
         uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
         with:
@@ -32,8 +32,9 @@ jobs:
       - name: Install current dependencies
         run: npm install
       # The plugin validators in `npm run check` need harness CLIs.
-      # tests/server.test.ts runs the bundle on BOUNDARY_EDIT_NODE.
       - name: Run gate
+        run: npm run check:ci
+      - name: Run the bundle on the oldest supported Node.js
         run: |
-          "$BOUNDARY_EDIT_NODE" --version
-          npm run check:ci
+          "$OLDEST_NODE" --version
+          BOUNDARY_EDIT_NODE="$OLDEST_NODE" npx vitest run tests/server.test.ts

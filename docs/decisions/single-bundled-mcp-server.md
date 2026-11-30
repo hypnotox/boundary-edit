@@ -31,7 +31,7 @@ The operator decided this on 2026-11-29. The implementation was verified in all 
 - Results are plain text everywhere. No harness renders a native diff for an MCP tool.
 - The server has no shared queue with a harness's own edit tools, which the Pi extension had.
 - Protocol changes must be followed by hand. The observed case is clients probing with `server/discover` before `initialize`; answering unknown requests with "method not found" keeps them working.
-- `diff` and `esbuild` are pinned to exact versions, because they determine the committed bytes, while other development dependencies float.
+- `diff` and `esbuild` are pinned to exact versions, because they determine the committed bytes, while other development dependencies float, apart from the `@types/node` major version, which follows the oldest supported Node.
 
 ## Revisit when
 
