@@ -17,6 +17,10 @@ describe("near misses for an anchor that occurs nowhere", () => {
     expect(nearMiss("a\tb", "a b")?.line).toContain("tabs and spaces differ");
     expect(nearMiss("foo (bar)", "foo(bar)")?.line).toContain("amount or kind of whitespace");
     expect(nearMiss("foo(bar)", "foo\t(bar)")?.line).toContain("amount or kind of whitespace");
+    // A no-break space or line separator would otherwise look like the anchor's own space.
+    expect(nearMiss("foo\u00A0bar\u2028baz", "foo bar baz")?.line).toContain(
+      String.raw`the file has "foo\u00a0bar\u2028baz".`,
+    );
     expect(nearMiss("x = 1;\nx = 1;\n", "x  =  1;")?.line).toContain("column 1 (and elsewhere)");
     expect(nearMiss(file, " \n ")).toBeUndefined();
   });
@@ -41,8 +45,12 @@ describe("near misses for an anchor that occurs nowhere", () => {
     const found = nearMiss(file, "json.parse(INPUT)");
     expect(found?.line).toContain("Near miss at line 3, column 10: ");
     expect(found?.line).toContain('The file has "JSON.parse(input)".');
-    // Lowercasing İ lengthens the text, so its offsets cannot be trusted.
-    expect(nearMiss("İ STORE", "store")).toBeUndefined();
+    // Lowercasing İ would lengthen the text and shift every offset after it.
+    const dotted = nearMiss("İ\nİ STORE", "i̇ store");
+    expect(nearMiss("İ\nİ STORE", "store")?.line).toContain("line 2, column 3: ");
+    expect(nearMiss("İ\nİ STORE", "İ store")?.line).toContain('The file has "İ STORE".');
+    expect(dotted).toBeUndefined();
+    expect(nearMiss("STORE", "İ store")).toBeUndefined();
   });
 
   it("shows where a unique beginning stops matching", () => {

@@ -548,7 +548,13 @@ function boundedOutput(text) {
 }
 
 // src/feedback/near-miss.ts
-var quote = (text) => clip(JSON.stringify(text), 256);
+function quote(text) {
+  const visible = JSON.stringify(text).replace(
+    /[^\S ]/g,
+    (char) => `\\u${char.charCodeAt(0).toString(16).padStart(4, "0")}`
+  );
+  return clip(visible, 256);
+}
 function miss(text, from, last, more, finding) {
   const { line, column } = location(text, from);
   return {
@@ -659,9 +665,19 @@ function whitespaceSlip(text, anchor, after, file) {
     `the anchor matches when whitespace is ignored; ${whitespaceDifference(anchor, text.slice(from, to))}. With the whitespace around it, the file has ${quote(lead + text.slice(from, to) + trail)}.`
   );
 }
-function caseSlip(text, anchor, from, lower) {
-  const wanted = anchor.toLowerCase();
-  if (lower.length !== text.length || wanted.length !== anchor.length) return void 0;
+function lowercaseInPlace(text) {
+  return text.replace(new RegExp("\\p{CWL}", "gu"), (char) => {
+    const lower = char.toLowerCase();
+    return lower.length === char.length ? lower : char;
+  });
+}
+function caseFolded(text) {
+  const lower = text.toLowerCase();
+  return lower.length === text.length ? { text: lower, fold: (anchor) => anchor.toLowerCase() } : { text: lowercaseInPlace(text), fold: lowercaseInPlace };
+}
+function caseSlip(text, anchor, from, { text: lower, fold }) {
+  const wanted = fold(anchor);
+  if (wanted.length !== anchor.length) return void 0;
   const found = nearest((index) => lower.indexOf(wanted, index), from);
   if (!found) return void 0;
   const { at } = found;
@@ -700,15 +716,15 @@ function divergence(text, anchor) {
 }
 function nearMissSearch(text) {
   let stripped;
-  let lower;
+  let folded;
   return (anchor, from = 0) => {
     const escaping = escapeSlip(text, anchor, from);
     if (escaping) return escaping;
     stripped ??= withoutWhitespace(text);
     const whitespace = whitespaceSlip(text, anchor, from, stripped);
     if (whitespace) return whitespace;
-    lower ??= text.toLowerCase();
-    return caseSlip(text, anchor, from, lower) ?? divergence(text, anchor);
+    folded ??= caseFolded(text);
+    return caseSlip(text, anchor, from, folded) ?? divergence(text, anchor);
   };
 }
 

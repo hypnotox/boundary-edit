@@ -7,7 +7,14 @@ interface NearMiss {
   offsets: number[];
 }
 
-const quote = (text: string) => clip(JSON.stringify(text), 256);
+/** JSON, with the whitespace it leaves unescaped, other than a space, escaped too: a no-break space shows. */
+function quote(text: string) {
+  const visible = JSON.stringify(text).replace(
+    /[^\S ]/g,
+    (char) => `\\u${char.charCodeAt(0).toString(16).padStart(4, "0")}`,
+  );
+  return clip(visible, 256);
+}
 
 function miss(text: string, from: number, last: number, more: boolean, finding: string): NearMiss {
   const { line, column } = location(text, from);
@@ -138,10 +145,31 @@ function whitespaceSlip(
   );
 }
 
-function caseSlip(text: string, anchor: string, from: number, lower: string) {
-  const wanted = anchor.toLowerCase();
-  // Lowercasing can change a string's length, which would shift every offset.
-  if (lower.length !== text.length || wanted.length !== anchor.length) return undefined;
+/** Lowercase, except the few characters whose lowercase form has another length, such as İ. */
+function lowercaseInPlace(text: string) {
+  return text.replace(/\p{CWL}/gu, (char) => {
+    const lower = char.toLowerCase();
+    return lower.length === char.length ? lower : char;
+  });
+}
+
+/** A lowercase copy with every character at its original offset, and how an anchor is made to match it. */
+function caseFolded(text: string) {
+  const lower = text.toLowerCase();
+  // The native conversion is far faster and nearly always keeps the length.
+  return lower.length === text.length
+    ? { text: lower, fold: (anchor: string) => anchor.toLowerCase() }
+    : { text: lowercaseInPlace(text), fold: lowercaseInPlace };
+}
+
+function caseSlip(
+  text: string,
+  anchor: string,
+  from: number,
+  { text: lower, fold }: ReturnType<typeof caseFolded>,
+) {
+  const wanted = fold(anchor);
+  if (wanted.length !== anchor.length) return undefined;
   const found = nearest((index) => lower.indexOf(wanted, index), from);
   if (!found) return undefined;
   const { at } = found;
@@ -193,14 +221,14 @@ function divergence(text: string, anchor: string) {
  */
 export function nearMissSearch(text: string) {
   let stripped: ReturnType<typeof withoutWhitespace> | undefined;
-  let lower: string | undefined;
+  let folded: ReturnType<typeof caseFolded> | undefined;
   return (anchor: string, from = 0): NearMiss | undefined => {
     const escaping = escapeSlip(text, anchor, from);
     if (escaping) return escaping;
     stripped ??= withoutWhitespace(text);
     const whitespace = whitespaceSlip(text, anchor, from, stripped);
     if (whitespace) return whitespace;
-    lower ??= text.toLowerCase();
-    return caseSlip(text, anchor, from, lower) ?? divergence(text, anchor);
+    folded ??= caseFolded(text);
+    return caseSlip(text, anchor, from, folded) ?? divergence(text, anchor);
   };
 }
