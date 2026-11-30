@@ -153,10 +153,6 @@ export { default } from "/absolute/path/to/boundary-edit/opencode/server.js";
 
 An MCP server you have configured yourself under the name `boundary-edit` takes precedence over the plugin's.
 
-## Verification status
-
-Model-driven calls of both tools have been observed in all five harnesses; in Codex, `boundary_edit` only with the server pre-approved. The marketplace and plugin install commands above have been run against this repository; for Antigravity, `agy plugin install` of a clone. [docs/topics/harness-loading.md](docs/topics/harness-loading.md) keeps the current per-harness record.
-
 ## Development
 
 Sources are TypeScript under [`src/`](src). [`server/boundary-edit.mjs`](server/boundary-edit.mjs) is generated from them by [`scripts/bundle.ts`](scripts/bundle.ts) and committed, because harnesses run it directly.
