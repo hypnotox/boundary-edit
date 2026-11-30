@@ -46,7 +46,8 @@ export function displayPath(path: string) {
   return clip(JSON.stringify(path), 512);
 }
 
-export function boundedOutput(text: string, limits = previewLimits) {
+/** Clip long lines, then keep whole leading lines within the limits. */
+export function bound(text: string, limits: Limits) {
   let clipped = false;
   const lines = text.split("\n").map((line) => {
     const next = clip(line, 2048);
@@ -54,11 +55,13 @@ export function boundedOutput(text: string, limits = previewLimits) {
     return next;
   });
   const output = truncateHead(lines.join("\n"), limits);
-  const truncated = clipped || output.truncated;
+  return { content: output.content, truncated: clipped || output.truncated };
+}
+
+export function boundedOutput(text: string) {
+  const { content, truncated } = bound(text, previewLimits);
   return {
-    text:
-      output.content +
-      (truncated ? "\n[Output truncated; read the file to inspect the rest.]" : ""),
+    text: content + (truncated ? "\n[Output truncated; read the file to inspect the rest.]" : ""),
     truncated,
   };
 }

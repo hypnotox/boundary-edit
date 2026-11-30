@@ -36,15 +36,15 @@ describe("edit report", () => {
     expect(shown).toBeGreaterThan(10);
     expect(text).toContain(`[${300 - shown} more edit outcomes omitted.]`);
     expect(text).toMatch(/^-\s+1 line<0>$/m);
-    expect(text).toContain("Diff preview truncated");
-    expect(new Set(notices(text)).size).toBe(notices(text).length);
+    expect(notices(text)).toHaveLength(2);
+    expect(text).toMatch(/\[Diff preview truncated; .*\]$/);
   });
 
   it("gives the diff the space a short outcome list leaves", () => {
     const text = report(1, () => Array.from({ length: 500 }, (_, i) => `n${i}`).join("\n"));
     expectBounded(text);
     expect(text).toContain("n150");
-    expect(text).toContain("Diff preview truncated");
+    expect(notices(text)).toHaveLength(1);
   });
 
   it("gives outcomes the space a short diff leaves", () => {

@@ -483,7 +483,7 @@ function clip(text, maxBytes) {
 function displayPath(path) {
   return clip(JSON.stringify(path), 512);
 }
-function boundedOutput(text, limits = previewLimits) {
+function bound(text, limits) {
   let clipped = false;
   const lines = text.split("\n").map((line) => {
     const next = clip(line, 2048);
@@ -491,9 +491,12 @@ function boundedOutput(text, limits = previewLimits) {
     return next;
   });
   const output = truncateHead(lines.join("\n"), limits);
-  const truncated = clipped || output.truncated;
+  return { content: output.content, truncated: clipped || output.truncated };
+}
+function boundedOutput(text) {
+  const { content, truncated } = bound(text, previewLimits);
   return {
-    text: output.content + (truncated ? "\n[Output truncated; read the file to inspect the rest.]" : ""),
+    text: content + (truncated ? "\n[Output truncated; read the file to inspect the rest.]" : ""),
     truncated
   };
 }
@@ -1018,13 +1021,13 @@ ${diff}` : ""}`);
   const available = minus(minus(previewLimits, size(header)), noticeSpace);
   const shown = truncateHead(outcomes, share(available, size(diff))).content;
   const omitted = entries.length - size(shown).maxLines;
-  const preview = boundedOutput(diff, minus(available, size(shown)));
+  const preview = bound(diff, minus(available, size(shown)));
   const lines = [header, shown];
   if (omitted) lines.push(`[${omitted} more edit outcomes omitted.]`);
+  if (preview.content) lines.push("", preview.content);
   if (preview.truncated) {
     lines.push("[Diff preview truncated; read the file to inspect the result.]");
   }
-  if (preview.text) lines.push("", preview.text);
   return lines.join("\n");
 }
 

@@ -1,6 +1,13 @@
 import type { replaceRanges } from "../editing/ranges.js";
 import { generateDiffString } from "./diff.js";
-import { boundedOutput, displayPath, type Limits, previewLimits, truncateHead } from "./limits.js";
+import {
+  bound,
+  boundedOutput,
+  displayPath,
+  type Limits,
+  previewLimits,
+  truncateHead,
+} from "./limits.js";
 import { span } from "./preview.js";
 
 type Replaced = Extract<ReturnType<typeof replaceRanges>, { errors?: undefined }>;
@@ -48,12 +55,12 @@ export function editReport(path: string, text: string, result: Replaced, changed
   const available = minus(minus(previewLimits, size(header)), noticeSpace);
   const shown = truncateHead(outcomes, share(available, size(diff))).content;
   const omitted = entries.length - size(shown).maxLines;
-  const preview = boundedOutput(diff, minus(available, size(shown)));
+  const preview = bound(diff, minus(available, size(shown)));
   const lines = [header, shown];
   if (omitted) lines.push(`[${omitted} more edit outcomes omitted.]`);
+  if (preview.content) lines.push("", preview.content);
   if (preview.truncated) {
     lines.push("[Diff preview truncated; read the file to inspect the result.]");
   }
-  if (preview.text) lines.push("", preview.text);
   return lines.join("\n");
 }
