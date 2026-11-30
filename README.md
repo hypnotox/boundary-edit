@@ -39,7 +39,7 @@ With `"BEGIN"` instead of `"BEGIN\n"`, the span would start with BEGIN's own lin
 
 Every entry resolves against the **same original file**, not the result of earlier entries, and the whole batch is validated before anything is written. Missing or ambiguous anchors, reversed positions, unpaired surrogates, or overlapping regions leave the file unchanged. Shared or overlapping context anchors are fine when the regions themselves are disjoint. Adjacent regions are allowed. Equal start and end positions select an empty region, which inserts; two insertions at the same position, or an insertion strictly inside another replacement, are rejected.
 
-The result gives an overall summary, a `replaced`, `deleted`, or `unchanged` outcome and the original span for each entry, selected and replacement sizes in lines and UTF-8 bytes, and a line-numbered diff. An edit with more than 2,000 removed and added lines together, such as more than 1,000 replaced lines, is not compared line by line; its diff shows the replaced lines as removed and added blocks. A byte-identical result is not written. Feedback is capped at 200 lines / 8 KiB, which the outcomes and the diff of a large batch share; what is left out is said.
+The result gives an overall summary, a `replaced`, `deleted`, or `unchanged` outcome and the original span for each entry, selected and replacement sizes in lines and UTF-8 bytes, and a line-numbered diff. Beyond 2,000 removed and added lines together, the diff shows the replaced lines as whole blocks instead of comparing them. A byte-identical result is not written. Feedback is capped at 200 lines / 8 KiB. In a large batch, the outcomes and the diff share that space, and a notice says when something is left out.
 
 ### Reading
 
