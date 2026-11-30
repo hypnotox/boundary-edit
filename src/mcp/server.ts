@@ -36,7 +36,8 @@ interface Message {
 
 /**
  * Serve tools over newline-delimited JSON-RPC, the MCP stdio transport.
- * Resolves when the input ends and every started call has answered.
+ * Resolves when the input ends or replies can no longer be written, once every
+ * started call has finished.
  */
 export async function serve(options: ServerOptions, input: Readable, output: Writable) {
   const running = new Set<Promise<void>>();
@@ -137,7 +138,11 @@ export async function serve(options: ServerOptions, input: Readable, output: Wri
     handle(message as Message);
   };
 
-  await readLines(input, receive);
+  const outputLost = new Promise<void>((resolve) => {
+    output.on("error", () => resolve());
+  });
+  await Promise.race([readLines(input, receive), outputLost]);
+  input.destroy();
   roots.close();
   await Promise.all(running);
 }

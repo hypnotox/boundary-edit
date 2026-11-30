@@ -268,7 +268,11 @@ async function serve(options, input, output) {
     }
     handle(message);
   };
-  await readLines(input, receive);
+  const outputLost = new Promise((resolve3) => {
+    output.on("error", () => resolve3());
+  });
+  await Promise.race([readLines(input, receive), outputLost]);
+  input.destroy();
   roots.close();
   await Promise.all(running);
 }

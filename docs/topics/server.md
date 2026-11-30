@@ -45,7 +45,7 @@ The server declares both `codex/sandbox-state` and `codex/sandbox-state-meta` as
 
 ## Protocol
 
-`mcp/` supports the protocol versions it lists and offers the newest to a client that asks for anything else. Earlier revisions are left out because they require JSON-RPC batches. Input is split at line feeds only and replies escape U+2028 and U+2029: JSON carries those unescaped inside strings, and Node's `readline`, which splits on them, turned one request into two unparseable fragments. Every request it does not implement gets a JSON-RPC "method not found" error; clients that probe newer methods depend on that to fall back. Notifications other than the roots change are ignored, including cancellation: a started call runs to completion.
+`mcp/` supports the protocol versions it lists and offers the newest to a client that asks for anything else. Earlier revisions are left out because they require JSON-RPC batches. Input is split at line feeds only and replies escape U+2028 and U+2029: JSON carries those unescaped inside strings, and Node's `readline`, which splits on them, turned one request into two unparseable fragments. Every request it does not implement gets a JSON-RPC "method not found" error; clients that probe newer methods depend on that to fall back. Notifications other than the roots change are ignored, including cancellation: a started call runs to completion, also after the client has closed its input or stopped reading replies. The server then exits.
 
 Failures of a tool are results with `isError: true`. Only an unknown tool name is a protocol error.
 

@@ -98,6 +98,11 @@ class Client {
       text: reply.result?.content?.[0]?.text,
     };
   }
+  stopReading() {
+    // Writing to a server that has exited is expected here.
+    this.child.stdin.on("error", () => {});
+    this.child.stdout.destroy();
+  }
   close() {
     this.child.stdin.end();
     return this.exited;
@@ -253,6 +258,22 @@ describe("bundled MCP server over stdio", () => {
     expect(await client.close()).toBe(0);
     expect((await edited).isError).toBe(false);
     expect(await fs.readFile(path, "utf8")).toBe("prefix\nnew\nsuffix\n");
+  });
+
+  it("finishes started calls and exits when nobody reads its replies", async () => {
+    const client = start(repository);
+    await client.initialize();
+    client.stopReading();
+    // Both calls are queued on one file, so the second starts after the first reply failed.
+    for (const [text, replacement] of [
+      ["prefix", "head"],
+      ["suffix", "tail"],
+    ]) {
+      const whole = { start: { text, side: "before" }, end: { text, side: "after" } };
+      void client.call("boundary_edit", { path, edits: [{ ...whole, replacement }] });
+    }
+    expect(await client.exited).toBe(0);
+    expect(await fs.readFile(path, "utf8")).toBe("head\nSTART\nold\nEND\ntail\n");
   });
 
   it("exits when its input closes", async () => {
