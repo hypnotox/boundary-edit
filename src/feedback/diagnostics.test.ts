@@ -79,6 +79,10 @@ describe("boundary diagnostics", () => {
     const end = diagnose(text, "START", "end").message;
     expect(end).toContain("Near miss at line 4, column 1: the anchor matches when case is ignored");
     expect(end).toContain("4 | END");
+    // A missing end is explained at the site after its start, not the first in the file.
+    const repeated = diagnose("end\nfirst\nSTART\nbody\nend\n", "START", "END").message;
+    expect(repeated).toContain("Near miss at line 5, column 1 (and elsewhere): ");
+    expect(repeated).not.toContain("1 | end");
     expectBounded(diagnose(`${"x".repeat(30_000)} END`, `${"x".repeat(29_000)}y`, "END").message);
   });
   it("distinguishes exact counts from stopped searches, for both endpoints", () => {

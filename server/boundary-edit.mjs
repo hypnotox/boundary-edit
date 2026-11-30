@@ -556,12 +556,19 @@ function miss(text, from, last, more, finding) {
     offsets: [from, last]
   };
 }
+function nearest(find, from) {
+  const first = find(0);
+  if (first === -1) return void 0;
+  const following = from ? find(from) : first;
+  const at = following === -1 ? first : following;
+  return { at, more: at !== first || find(at + 1) !== -1 };
+}
 var escapes = [
   ["\\n", "\n"],
   ["\\r", "\r"],
   ["\\t", "	"]
 ];
-function escapeSlip(text, anchor) {
+function escapeSlip(text, anchor, from) {
   let unescaped = anchor;
   let escaped = anchor;
   for (const [written, meant] of escapes) {
@@ -579,11 +586,9 @@ function escapeSlip(text, anchor) {
     ]
   ];
   for (const [candidate, finding] of slips) {
-    const at = candidate === anchor ? -1 : text.indexOf(candidate);
-    if (at !== -1) {
-      const more = text.indexOf(candidate, at + 1) !== -1;
-      return miss(text, at, at + candidate.length - 1, more, finding);
-    }
+    if (candidate === anchor) continue;
+    const found = nearest((index) => text.indexOf(candidate, index), from);
+    if (found) return miss(text, found.at, found.at + candidate.length - 1, found.more, finding);
   }
   return void 0;
 }
@@ -600,6 +605,18 @@ function withoutWhitespace(text) {
   }
   return {
     text: runs.join(""),
+    /** Where the first kept character at or after an offset of the original went. */
+    stripped(offset) {
+      let low = 0;
+      let high = runs.length;
+      while (low < high) {
+        const middle = Math.floor((low + high) / 2);
+        if ((originalAt[middle] ?? 0) + (runs[middle]?.length ?? 0) > offset) high = middle;
+        else low = middle + 1;
+      }
+      if (low === runs.length) return length;
+      return (strippedAt[low] ?? 0) + Math.max(0, offset - (originalAt[low] ?? 0));
+    },
     original(index) {
       let low = 0;
       let high = strippedAt.length - 1;
@@ -624,11 +641,12 @@ function whitespaceDifference(anchor, actual) {
   }
   return "the amount or kind of whitespace differs";
 }
-function whitespaceSlip(text, anchor, file) {
+function whitespaceSlip(text, anchor, after, file) {
   const wanted = anchor.replace(/\s+/g, "");
   if (!wanted) return void 0;
-  const at = file.text.indexOf(wanted);
-  if (at === -1) return void 0;
+  const found = nearest((index) => file.text.indexOf(wanted, index), file.stripped(after));
+  if (!found) return void 0;
+  const { at } = found;
   const from = file.original(at);
   const to = file.original(at + wanted.length - 1) + 1;
   const lead = /\s*$/.exec(text.slice(Math.max(0, from - 8), from))?.[0] ?? "";
@@ -637,20 +655,21 @@ function whitespaceSlip(text, anchor, file) {
     text,
     from,
     to - 1,
-    file.text.indexOf(wanted, at + 1) !== -1,
+    found.more,
     `the anchor matches when whitespace is ignored; ${whitespaceDifference(anchor, text.slice(from, to))}. With the whitespace around it, the file has ${quote(lead + text.slice(from, to) + trail)}.`
   );
 }
-function caseSlip(text, anchor, lower) {
+function caseSlip(text, anchor, from, lower) {
   const wanted = anchor.toLowerCase();
   if (lower.length !== text.length || wanted.length !== anchor.length) return void 0;
-  const at = lower.indexOf(wanted);
-  if (at === -1) return void 0;
+  const found = nearest((index) => lower.indexOf(wanted, index), from);
+  if (!found) return void 0;
+  const { at } = found;
   return miss(
     text,
     at,
     at + anchor.length - 1,
-    lower.indexOf(wanted, at + 1) !== -1,
+    found.more,
     `the anchor matches when case is ignored. The file has ${quote(text.slice(at, at + anchor.length))}.`
   );
 }
@@ -682,14 +701,14 @@ function divergence(text, anchor) {
 function nearMissSearch(text) {
   let stripped;
   let lower;
-  return (anchor) => {
-    const escaping = escapeSlip(text, anchor);
+  return (anchor, from = 0) => {
+    const escaping = escapeSlip(text, anchor, from);
     if (escaping) return escaping;
     stripped ??= withoutWhitespace(text);
-    const whitespace = whitespaceSlip(text, anchor, stripped);
+    const whitespace = whitespaceSlip(text, anchor, from, stripped);
     if (whitespace) return whitespace;
     lower ??= text.toLowerCase();
-    return caseSlip(text, anchor, lower) ?? divergence(text, anchor);
+    return caseSlip(text, anchor, from, lower) ?? divergence(text, anchor);
   };
 }
 
@@ -772,7 +791,7 @@ function boundaryDiagnostic(text, error, nearMiss = nearMissSearch(text)) {
     );
     offsets.push(error.nextAt);
   }
-  const near = error.kind === "missing" ? nearMiss(error.anchor) : void 0;
+  const near = error.kind === "missing" ? nearMiss(error.anchor, error.startAt) : void 0;
   if (near) {
     lines.push(near.line);
     offsets.push(...near.offsets);

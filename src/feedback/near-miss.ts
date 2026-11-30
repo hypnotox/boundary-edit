@@ -17,6 +17,18 @@ function miss(text: string, from: number, last: number, more: boolean, finding: 
   };
 }
 
+/**
+ * The first match at or after `from`, or failing that the first in the file,
+ * and whether there is another. An end anchor was meant to follow its start.
+ */
+function nearest(find: (from: number) => number, from: number) {
+  const first = find(0);
+  if (first === -1) return undefined;
+  const following = from ? find(from) : first;
+  const at = following === -1 ? first : following;
+  return { at, more: at !== first || find(at + 1) !== -1 };
+}
+
 const escapes = [
   ["\\n", "\n"],
   ["\\r", "\r"],
@@ -24,7 +36,7 @@ const escapes = [
 ] as const;
 
 /** A line break or tab sent as a backslash and a letter, or the reverse. */
-function escapeSlip(text: string, anchor: string) {
+function escapeSlip(text: string, anchor: string, from: number) {
   let unescaped = anchor;
   let escaped = anchor;
   for (const [written, meant] of escapes) {
@@ -42,11 +54,9 @@ function escapeSlip(text: string, anchor: string) {
     ],
   ] as const;
   for (const [candidate, finding] of slips) {
-    const at = candidate === anchor ? -1 : text.indexOf(candidate);
-    if (at !== -1) {
-      const more = text.indexOf(candidate, at + 1) !== -1;
-      return miss(text, at, at + candidate.length - 1, more, finding);
-    }
+    if (candidate === anchor) continue;
+    const found = nearest((index) => text.indexOf(candidate, index), from);
+    if (found) return miss(text, found.at, found.at + candidate.length - 1, found.more, finding);
   }
   return undefined;
 }
@@ -65,6 +75,18 @@ function withoutWhitespace(text: string) {
   }
   return {
     text: runs.join(""),
+    /** Where the first kept character at or after an offset of the original went. */
+    stripped(offset: number) {
+      let low = 0;
+      let high = runs.length;
+      while (low < high) {
+        const middle = Math.floor((low + high) / 2);
+        if ((originalAt[middle] ?? 0) + (runs[middle]?.length ?? 0) > offset) high = middle;
+        else low = middle + 1;
+      }
+      if (low === runs.length) return length;
+      return (strippedAt[low] ?? 0) + Math.max(0, offset - (originalAt[low] ?? 0));
+    },
     original(index: number) {
       let low = 0;
       let high = strippedAt.length - 1;
@@ -91,11 +113,17 @@ function whitespaceDifference(anchor: string, actual: string) {
   return "the amount or kind of whitespace differs";
 }
 
-function whitespaceSlip(text: string, anchor: string, file: ReturnType<typeof withoutWhitespace>) {
+function whitespaceSlip(
+  text: string,
+  anchor: string,
+  after: number,
+  file: ReturnType<typeof withoutWhitespace>,
+) {
   const wanted = anchor.replace(/\s+/g, "");
   if (!wanted) return undefined;
-  const at = file.text.indexOf(wanted);
-  if (at === -1) return undefined;
+  const found = nearest((index) => file.text.indexOf(wanted, index), file.stripped(after));
+  if (!found) return undefined;
+  const { at } = found;
   const from = file.original(at);
   const to = file.original(at + wanted.length - 1) + 1;
   // Up to eight characters of surrounding whitespace show an edge that differs.
@@ -105,22 +133,23 @@ function whitespaceSlip(text: string, anchor: string, file: ReturnType<typeof wi
     text,
     from,
     to - 1,
-    file.text.indexOf(wanted, at + 1) !== -1,
+    found.more,
     `the anchor matches when whitespace is ignored; ${whitespaceDifference(anchor, text.slice(from, to))}. With the whitespace around it, the file has ${quote(lead + text.slice(from, to) + trail)}.`,
   );
 }
 
-function caseSlip(text: string, anchor: string, lower: string) {
+function caseSlip(text: string, anchor: string, from: number, lower: string) {
   const wanted = anchor.toLowerCase();
   // Lowercasing can change a string's length, which would shift every offset.
   if (lower.length !== text.length || wanted.length !== anchor.length) return undefined;
-  const at = lower.indexOf(wanted);
-  if (at === -1) return undefined;
+  const found = nearest((index) => lower.indexOf(wanted, index), from);
+  if (!found) return undefined;
+  const { at } = found;
   return miss(
     text,
     at,
     at + anchor.length - 1,
-    lower.indexOf(wanted, at + 1) !== -1,
+    found.more,
     `the anchor matches when case is ignored. The file has ${quote(text.slice(at, at + anchor.length))}.`,
   );
 }
@@ -159,18 +188,19 @@ function divergence(text: string, anchor: string) {
 /**
  * A search for the most specific explanation available, using passes linear in
  * the file. One search serves every missing anchor of a call, so the copies of
- * the file it compares against are built once, when first needed.
+ * the file it compares against are built once, when first needed. A missing end
+ * passes where its start resolved, to be shown the site nearest after it.
  */
 export function nearMissSearch(text: string) {
   let stripped: ReturnType<typeof withoutWhitespace> | undefined;
   let lower: string | undefined;
-  return (anchor: string): NearMiss | undefined => {
-    const escaping = escapeSlip(text, anchor);
+  return (anchor: string, from = 0): NearMiss | undefined => {
+    const escaping = escapeSlip(text, anchor, from);
     if (escaping) return escaping;
     stripped ??= withoutWhitespace(text);
-    const whitespace = whitespaceSlip(text, anchor, stripped);
+    const whitespace = whitespaceSlip(text, anchor, from, stripped);
     if (whitespace) return whitespace;
     lower ??= text.toLowerCase();
-    return caseSlip(text, anchor, lower) ?? divergence(text, anchor);
+    return caseSlip(text, anchor, from, lower) ?? divergence(text, anchor);
   };
 }

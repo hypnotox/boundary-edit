@@ -73,6 +73,27 @@ describe("near misses for an anchor that occurs nowhere", () => {
     expect(nearMiss(file, "function unrelated()")).toBeUndefined();
   });
 
+  it("prefers the site nearest after a given position, whichever kind of miss it is", () => {
+    const blocks = "one {\r\n\tA();\r\n}\r\ntwo {\r\n\tA();\r\n}\r\nthree {\r\n}\r\n";
+    const search = nearMissSearch(blocks);
+    const two = blocks.indexOf("two");
+    for (const [anchor, kind] of [
+      ["}\n", "whitespace"],
+      ["  A();", "whitespace"],
+      ["a();", "case"],
+      [String.raw`A();\r\n`, "backslash"],
+    ] as const) {
+      expect(search(anchor)?.line, anchor).toMatch(/line [1-3], column \d+ \(and elsewhere\)/);
+      const near = search(anchor, two);
+      expect(near?.line, anchor).toMatch(/line [56], column \d+ \(and elsewhere\)/);
+      expect(near?.line, anchor).toContain(kind);
+      expect(near?.offsets[0], anchor).toBeGreaterThan(two);
+    }
+    // Nothing follows the position: a site before it is still worth showing.
+    expect(search("a();", blocks.indexOf("three"))?.line).toContain("line 2, column 2 (and");
+    expect(search("  three {", blocks.indexOf("three") + 1)?.line).toContain("line 7, column 1:");
+  });
+
   it("answers for several anchors from one search", () => {
     const search = nearMissSearch(file);
     expect(search("json.parse")?.line).toContain("case is ignored");

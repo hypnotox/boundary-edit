@@ -95,7 +95,7 @@ export function boundaryDiagnostic(
     );
     offsets.push(error.nextAt);
   }
-  const near = error.kind === "missing" ? nearMiss(error.anchor) : undefined;
+  const near = error.kind === "missing" ? nearMiss(error.anchor, error.startAt) : undefined;
   if (near) {
     lines.push(near.line);
     offsets.push(...near.offsets);
