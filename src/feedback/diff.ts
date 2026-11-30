@@ -1,7 +1,8 @@
 import { diffLines } from "diff";
 
 // Comparing line by line is quadratic in the number of changed lines and blocks
-// the server. Beyond this many, show the replaced blocks without comparing.
+// the server. Beyond this many removed and added lines together, show the
+// replaced blocks without comparing.
 const maxChangedLines = 2000;
 
 interface Region {

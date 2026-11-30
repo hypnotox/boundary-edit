@@ -51,6 +51,41 @@ describe("edit diff", () => {
     expect(lines.slice(-2)).toEqual([" 30003 END", " 30004 bottom"]);
   }, 2000);
 
+  it("leaves unchanged regions of a very large edit out and keeps adjacent lines apart", () => {
+    const text = `${numbered("old", 3000)}same\none\ntwo\nend\nzz\n`;
+    const lines = diff(text, [
+      {
+        start: { text: "old 0\n", side: "before" },
+        end: { text: "same", side: "before" },
+        replacement: "",
+      },
+      between("old 2999\n", "\none", "same"),
+      between("same\n", "two", "1\n"),
+      between("one\n", "end", "2\n"),
+      // The first leaves its line open at the end of the file, so the second continues it.
+      {
+        start: { text: "zz", side: "after" },
+        end: { text: "zz\n", side: "after" },
+        replacement: "a",
+      },
+      {
+        start: { text: "zz\n", side: "after" },
+        end: { text: "zz\n", side: "after" },
+        replacement: "b",
+      },
+    ]);
+    expect(lines.slice(3000)).toEqual([
+      " 3001 same",
+      "-3002 one",
+      "+   2 1",
+      "-3003 two",
+      "+   3 2",
+      " 3004 end",
+      "-3005 zz",
+      "+   5 zzab",
+    ]);
+  }, 2000);
+
   it("shows every region of a very large edit as whole lines", () => {
     const text = `a START\n${numbered("old", 3000)}END b\nkeep\nx = 1; y = 2;\nlast`;
     const lines = diff(text, [
