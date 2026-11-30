@@ -36,10 +36,11 @@ export function codexSandboxCwd(meta: unknown) {
 
 function entryPath(entry: PermissionEntry, target: string) {
   if (entry.path?.type === "path") {
-    if (typeof entry.path.path === "string") return entry.path.path;
+    const path = entry.path.path ?? undefined;
+    if (path === undefined || typeof path === "string") return path;
     // The entry may protect anything, so nothing is known to be writable.
     throw new Error(
-      "Codex's permission profile has a path entry without a usable path, so whether writing is allowed here is unknown.",
+      "Codex's permission profile has a path entry whose path is not text, so whether writing is allowed here is unknown.",
     );
   }
   if (entry.path?.type !== "special") return undefined;

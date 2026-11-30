@@ -54,9 +54,10 @@ function codexSandboxCwd(meta) {
 }
 function entryPath(entry, target) {
   if (entry.path?.type === "path") {
-    if (typeof entry.path.path === "string") return entry.path.path;
+    const path = entry.path.path ?? void 0;
+    if (path === void 0 || typeof path === "string") return path;
     throw new Error(
-      "Codex's permission profile has a path entry without a usable path, so whether writing is allowed here is unknown."
+      "Codex's permission profile has a path entry whose path is not text, so whether writing is allowed here is unknown."
     );
   }
   if (entry.path?.type !== "special") return void 0;

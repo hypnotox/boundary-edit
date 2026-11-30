@@ -130,14 +130,22 @@ describe("Codex permission profile", () => {
     ).toBe(false);
   });
 
-  it("refuses, saying why, when a path entry has no usable path", async () => {
-    for (const path of [123, null, undefined]) {
+  it("refuses, saying why, when an entry's path is not text", async () => {
+    for (const path of [123, ["x"]]) {
       const malformed = { path: { type: "path", path }, access: "read" };
       const result = await target.edit({}, withMeta(profile([root, workspace(), malformed])));
       expect(result.isError).toBe(true);
-      expect(result.text).toContain("permission profile has a path entry without a usable path");
+      expect(result.text).toContain("permission profile has a path entry whose path is not text");
     }
     expect(await target.content()).toBe(original);
+    // Without a path there is nothing to place, as with kinds it cannot place.
+    for (const path of ["", null, undefined]) {
+      const unplaced = { path: { type: "path", path }, access: "read" };
+      expect(
+        (await target.edit({}, withMeta(profile([root, workspace(), unplaced])))).isError,
+      ).toBe(false);
+      await fs.writeFile(target.path, original);
+    }
   });
 
   it("does not limit writes without a restricted profile", async () => {
