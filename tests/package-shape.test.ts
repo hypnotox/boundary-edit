@@ -172,8 +172,8 @@ describe("package", () => {
     const { devDependencies } = await json("package.json");
     expect(devDependencies.diff).toMatch(/^\d+\.\d+\.\d+$/);
     expect(devDependencies.esbuild).toMatch(/^\d+\.\d+\.\d+$/);
-    // The bundle supports Node 20, so a newer API must not type-check.
-    expect(devDependencies["@types/node"]).toBe("20");
+    // The bundle supports Node 22, so a newer API must not type-check.
+    expect(devDependencies["@types/node"]).toBe("22");
     for (const name of ["@biomejs/biome", "knip", "typescript", "vitest"])
       expect(devDependencies[name]).toBe("*");
     expect(await readFile(join(root, ".npmrc"), "utf8")).toBe("package-lock=false\n");

@@ -14,19 +14,18 @@ concurrency:
 jobs:
   gate:
     runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        # The oldest supported release line and the current LTS.
+        node: ["22", "lts/*"]
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - name: Setup the oldest supported Node.js
+      - name: Setup Node.js
         uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
         with:
-          node-version: 20
-      - name: Remember the oldest supported Node.js
-        run: echo "OLDEST_NODE=$(command -v node)" >> "$GITHUB_ENV"
-      - name: Setup Node.js LTS
-        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
-        with:
-          node-version: lts/*
+          node-version: ${{ matrix.node }}
       - name: Verify AWF topics and generated outputs
         run: '"$(bash .awf/bootstrap.sh)" check'
       - name: Install current dependencies
@@ -34,7 +33,3 @@ jobs:
       # The plugin validators in `npm run check` need harness CLIs.
       - name: Run gate
         run: npm run check:ci
-      - name: Run the bundle on the oldest supported Node.js
-        run: |
-          "$OLDEST_NODE" --version
-          BOUNDARY_EDIT_NODE="$OLDEST_NODE" npx vitest run tests/server.test.ts

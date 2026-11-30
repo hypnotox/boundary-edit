@@ -6,7 +6,7 @@ Use `boundary_edit` to replace or delete a substantial region when naming its bo
 
 ## Requirements
 
-Node.js 20 or newer on `PATH`. Every harness starts the server as `node`. Nothing else is installed or built: the server is one committed JavaScript file with no dependencies.
+Node.js 22 or newer on `PATH`. Every harness starts the server as `node`. Nothing else is installed or built: the server is one committed JavaScript file with no dependencies.
 
 ## How addressing works
 

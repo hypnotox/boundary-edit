@@ -46,15 +46,12 @@
   },
   "devDependencies": {
     "@biomejs/biome": "*",
-    "@types/node": "20",
+    "@types/node": "22",
     "diff": "9.0.0",
     "esbuild": "0.28.2",
     "knip": "*",
     "typescript": "*",
     "vitest": "*"
-  },
-  "overrides": {
-    "@types/node": "$@types/node"
   },
   "omp": {}
 }

@@ -10,8 +10,6 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 const repository = resolve(import.meta.dirname, "..");
 const bundle = join(repository, "server", "boundary-edit.mjs");
-// Vitest needs a newer Node than the bundle does, so CI names the oldest supported one here.
-const node = process.env.BOUNDARY_EDIT_NODE ?? process.execPath;
 const original = "prefix\nSTART\nold\nEND\nsuffix\n";
 const selectors = {
   start: { text: "START", side: "before" },
@@ -45,7 +43,7 @@ class Client {
 
   constructor(cwd: string, roots?: string[], { answersRoots = true } = {}) {
     this.roots = roots;
-    this.child = spawn(node, [bundle], { cwd });
+    this.child = spawn(process.execPath, [bundle], { cwd });
     this.exited = new Promise((done) => this.child.on("exit", done));
     createInterface({ input: this.child.stdout }).on("line", (line) => {
       const message = JSON.parse(line);
