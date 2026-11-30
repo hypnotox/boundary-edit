@@ -117,13 +117,11 @@ codex plugin marketplace add hypnotox/boundary-edit
 codex plugin add boundary-edit@boundary-edit
 ```
 
-Codex runs `boundary_read` without asking and asks for approval before each `boundary_edit`. Non-interactive runs (`codex exec`) cannot approve, so `boundary_edit` fails there. To pre-approve it, define the server yourself instead of installing the plugin:
+Codex runs `boundary_read` without asking and asks for approval before each `boundary_edit`. Non-interactive runs (`codex exec`) cannot approve, so `boundary_edit` fails there. To pre-approve it, add:
 
 ```toml
 # ~/.codex/config.toml
-[mcp_servers.boundary-edit]
-command = "node"
-args = ["/absolute/path/to/boundary-edit/server/boundary-edit.mjs"]
+[plugins."boundary-edit@boundary-edit".mcp_servers.boundary-edit]
 default_tools_approval_mode = "approve"
 ```
 
