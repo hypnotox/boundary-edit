@@ -56,8 +56,10 @@
                       "../host/**",
                       "../mcp/**",
                       "../tools/**",
-                      "../main.js",
-                      "../tool.js"
+                      "../main.*",
+                      "../tool.*",
+                      "../tool",
+                      "../main"
                     ],
                     "message": "The editing core depends on no other layer."
                   }
@@ -78,7 +80,15 @@
               "options": {
                 "patterns": [
                   {
-                    "group": ["../host/**", "../mcp/**", "../tools/**", "../main.js", "../tool.js"],
+                    "group": [
+                      "../host/**",
+                      "../mcp/**",
+                      "../tools/**",
+                      "../main.*",
+                      "../tool.*",
+                      "../tool",
+                      "../main"
+                    ],
                     "message": "Feedback depends only on the editing core."
                   }
                 ]
@@ -103,7 +113,8 @@
                       "../feedback/**",
                       "../mcp/**",
                       "../tools/**",
-                      "../main.js"
+                      "../main.*",
+                      "../main"
                     ],
                     "message": "Host access depends only on the tool contract."
                   }
@@ -129,7 +140,8 @@
                       "../feedback/**",
                       "../host/**",
                       "../tools/**",
-                      "../main.js"
+                      "../main.*",
+                      "../main"
                     ],
                     "message": "The protocol knows tools only through the contract in tool.ts."
                   }
@@ -150,8 +162,28 @@
               "options": {
                 "patterns": [
                   {
-                    "group": ["../mcp/**", "../main.js"],
+                    "group": ["../mcp/**", "../main.*", "../main"],
                     "message": "Tools know the transport only through the contract in tool.ts."
+                  }
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "includes": ["src/tool.ts"],
+      "linter": {
+        "rules": {
+          "style": {
+            "noRestrictedImports": {
+              "level": "error",
+              "options": {
+                "patterns": [
+                  {
+                    "group": ["./**"],
+                    "message": "The contract depends on no layer."
                   }
                 ]
               }
