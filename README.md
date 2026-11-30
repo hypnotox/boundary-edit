@@ -164,7 +164,8 @@ Sources are TypeScript under [`src/`](src). [`server/boundary-edit.mjs`](server/
 ```bash
 npm install
 npm run bundle    # after changing src/
-npm run check     # types, bundle freshness, tests, plugin validators
+npm run format    # formatting and import order
+npm run check     # formatting, lint, types, dead code, bundle freshness, tests, plugin validators
 ./awf check       # documentation bundle and generated workflow files
 npm pack --dry-run
 ```

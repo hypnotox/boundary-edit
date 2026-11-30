@@ -151,7 +151,8 @@ function serve(options, input, output) {
   });
   const listRoots = async () => {
     if (!clientHasRoots) return void 0;
-    const request = roots ??= requestRoots();
+    roots ??= requestRoots();
+    const request = roots;
     const listed = await request;
     if (listed === void 0 && roots === request) roots = void 0;
     return listed;
@@ -567,23 +568,23 @@ function generateDiffString(oldContent, newContent, contextLines = 4) {
 
 // src/replace-range.ts
 var BoundaryError = class extends Error {
-  constructor(selector, kind2, anchor, matchCount = 0, candidates = [], startAt, countExact = true) {
-    super(`${selector} selector: ${kind2}`);
-    this.selector = selector;
-    this.kind = kind2;
-    this.anchor = anchor;
-    this.matchCount = matchCount;
-    this.candidates = candidates;
-    this.startAt = startAt;
-    this.countExact = countExact;
-  }
   selector;
   kind;
   anchor;
   matchCount;
+  countExact;
   candidates;
   startAt;
-  countExact;
+  constructor(failure) {
+    super(`${failure.selector} selector: ${failure.kind}`);
+    this.selector = failure.selector;
+    this.kind = failure.kind;
+    this.anchor = failure.anchor;
+    this.matchCount = failure.matchCount ?? 0;
+    this.countExact = failure.countExact ?? true;
+    this.candidates = failure.candidates ?? [];
+    this.startAt = failure.startAt;
+  }
 };
 function* occurrences(text, anchor) {
   for (let at = text.indexOf(anchor); at !== -1; at = text.indexOf(anchor, at + 1)) yield at;
@@ -612,9 +613,9 @@ function blockStats(text) {
 }
 function resolveEndpoint(text, endpoint, selector, startAt) {
   const anchor = endpoint.text;
-  if (!anchor.length) throw new BoundaryError(selector, "empty", anchor, 0, [], startAt);
+  if (!anchor.length) throw new BoundaryError({ selector, kind: "empty", anchor, startAt });
   if (Buffer.from(anchor, "utf8").toString("utf8") !== anchor) {
-    throw new BoundaryError(selector, "invalid UTF-8", anchor, 0, [], startAt);
+    throw new BoundaryError({ selector, kind: "invalid UTF-8", anchor, startAt });
   }
   const candidates = [];
   let count = 0;
@@ -624,9 +625,17 @@ function resolveEndpoint(text, endpoint, selector, startAt) {
     else break;
   }
   const at = candidates[0]?.at;
-  if (at === void 0) throw new BoundaryError(selector, "missing", anchor, 0, [], startAt);
+  if (at === void 0) throw new BoundaryError({ selector, kind: "missing", anchor, startAt });
   if (count > 1) {
-    throw new BoundaryError(selector, "ambiguous", anchor, count, candidates, startAt, count <= 5);
+    throw new BoundaryError({
+      selector,
+      kind: "ambiguous",
+      anchor,
+      matchCount: count,
+      countExact: count <= 5,
+      candidates,
+      startAt
+    });
   }
   return at + (endpoint.side === "after" ? anchor.length : 0);
 }
@@ -634,14 +643,14 @@ function resolveRange(text, { start, end }) {
   const from = resolveEndpoint(text, start, "start");
   const to = resolveEndpoint(text, end, "end", from);
   if (to < from) {
-    throw new BoundaryError(
-      "end",
-      "reversed",
-      end.text,
-      1,
-      [{ at: to - (end.side === "after" ? end.text.length : 0) }],
-      from
-    );
+    throw new BoundaryError({
+      selector: "end",
+      kind: "reversed",
+      anchor: end.text,
+      matchCount: 1,
+      candidates: [{ at: to - (end.side === "after" ? end.text.length : 0) }],
+      startAt: from
+    });
   }
   return { from, to, start: location(text, from), end: location(text, to) };
 }

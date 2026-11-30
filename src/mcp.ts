@@ -94,7 +94,8 @@ export function serve(options: ServerOptions, input: Readable, output: Writable)
   // request that failed or timed out is not remembered, so the next call asks again.
   const listRoots = async () => {
     if (!clientHasRoots) return undefined;
-    const request = (roots ??= requestRoots());
+    roots ??= requestRoots();
+    const request = roots;
     const listed = await request;
     if (listed === undefined && roots === request) roots = undefined;
     return listed;

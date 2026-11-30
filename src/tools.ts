@@ -23,7 +23,7 @@ export interface CallContext {
   roots: () => Promise<string[] | undefined>;
 }
 
-export interface ToolResult {
+interface ToolResult {
   text: string;
   isError: boolean;
 }

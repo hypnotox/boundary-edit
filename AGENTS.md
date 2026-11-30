@@ -23,7 +23,7 @@ Edit `AGENTS.md` and `CLAUDE.md` directly; they are author-owned (`./awf docs ag
 - `npm install`: development dependencies only; there is no lockfile. Development needs Node 22.18 or newer.
 - `npm run bundle`: regenerate the committed server bundle after changing `src/`.
 - Release: bump `version` in `package.json` and `plugin.json` together, run `npm run bundle` (the bundle embeds the version), commit, and tag `v<version>`; omp users get updates only through a version bump (`docs/topics/harness-loading.md`).
-- `npm run check`: types, bundle freshness, tests, and the Claude Code and Antigravity plugin validators (both CLIs must be installed). Use `npx vitest run <file>` for narrow feedback while editing.
+- `npm run check`: `check:ci` (formatting, lint, types, dead code, bundle freshness, tests) plus the Claude Code and Antigravity plugin validators (both CLIs must be installed). `npm run format` applies formatting and import order. Use `npx vitest run <file>` for narrow feedback while editing.
 - `./awf render && ./awf check`: refresh the fixed AWF skills and launch infrastructure, then validate the `docs/` knowledge bundle, topic selectors, and generated outputs. Rendering never rewrites agent guides or topics.
 
 Before committing, review the full diff, stage the complete change, then run `npm run check` and `./awf check`. AWF checks the working tree, not an isolated staged snapshot.

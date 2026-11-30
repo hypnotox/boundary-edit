@@ -47,7 +47,7 @@ describe("server declarations", () => {
     const plugin = (await import(join(root, manifest.exports["./server"]))).default;
     expect(plugin.id).toBe(server);
     const run = async (existing?: object) => {
-      const entries = new Map<string, any>(existing ? [[server, existing]] : []);
+      const entries = new Map<string, unknown>(existing ? [[server, existing]] : []);
       let disposed = false;
       const dispose = await plugin.setup({
         mcp: {
@@ -56,7 +56,11 @@ describe("server declarations", () => {
               get: (name: string) => entries.get(name),
               set: (name: string, entry: object) => entries.set(name, entry),
             });
-            return { dispose: () => void (disposed = true) };
+            return {
+              dispose: () => {
+                disposed = true;
+              },
+            };
           },
         },
       });
@@ -155,7 +159,9 @@ describe("package", () => {
     const { devDependencies } = await json("package.json");
     expect(devDependencies.diff).toMatch(/^\d+\.\d+\.\d+$/);
     expect(devDependencies.esbuild).toMatch(/^\d+\.\d+\.\d+$/);
-    for (const name of ["@biomejs/biome", "@types/node", "typescript", "vitest"])
+    // The bundle supports Node 20, so a newer API must not type-check.
+    expect(devDependencies["@types/node"]).toBe("20");
+    for (const name of ["@biomejs/biome", "knip", "typescript", "vitest"])
       expect(devDependencies[name]).toBe("*");
     expect(await readFile(join(root, ".npmrc"), "utf8")).toBe("package-lock=false\n");
     expect(await exists("package-lock.json")).toBe(false);

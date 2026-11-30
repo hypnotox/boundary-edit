@@ -8,6 +8,7 @@
       "opencode/**",
       "vitest.config.ts",
       "biome.json",
+      "knip.json",
       "package.json",
       "tsconfig.json"
     ]
@@ -19,7 +20,18 @@
     "lineWidth": 100
   },
   "linter": {
-    "enabled": false
+    "enabled": true,
+    "rules": {
+      "preset": "recommended",
+      "nursery": {
+        "noFloatingPromises": "error"
+      },
+      "suspicious": {
+        "noDuplicateTestHooks": "off",
+        "noExplicitAny": "error",
+        "noImportCycles": "error"
+      }
+    }
   },
   "assist": {
     "actions": {

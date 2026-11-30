@@ -6,7 +6,7 @@ import { type CallInfo, type ServedTool, serve } from "./mcp.js";
 interface Reply {
   id?: string | number | null;
   method?: string;
-  result?: Record<string, any>;
+  result?: { protocolVersion?: string; content?: { text: string }[] };
   error?: { code: number; message: string };
 }
 
@@ -80,7 +80,7 @@ const rootsOf: ServedTool["run"] = async (_input, call: CallInfo) => ({
   text: JSON.stringify((await call.roots()) ?? null),
   isError: false,
 });
-const text = (reply: Reply) => reply.result?.content[0].text as string;
+const text = (reply: Reply) => reply.result?.content?.[0]?.text ?? "";
 
 describe("MCP stdio server", () => {
   const open: ReturnType<typeof connect>[] = [];

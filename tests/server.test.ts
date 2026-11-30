@@ -17,7 +17,19 @@ const selectors = {
 };
 
 interface Reply {
-  result?: Record<string, any>;
+  result?: {
+    protocolVersion?: string;
+    capabilities?: { tools?: object; experimental?: object };
+    serverInfo?: { name: string };
+    instructions?: string;
+    tools?: {
+      name: string;
+      inputSchema: { required: string[] };
+      annotations: { readOnlyHint: boolean };
+    }[];
+    content?: { text: string }[];
+    isError?: boolean;
+  };
   error?: { code: number; message: string };
 }
 
@@ -25,13 +37,12 @@ class Client {
   readonly requests: string[] = [];
   private readonly child: ChildProcessWithoutNullStreams;
   private readonly waiting = new Map<number, (reply: Reply) => void>();
+  private roots: string[] | undefined;
   private nextId = 0;
   readonly exited: Promise<number | null>;
 
-  constructor(
-    cwd: string,
-    private roots?: string[],
-  ) {
+  constructor(cwd: string, roots?: string[]) {
+    this.roots = roots;
     this.child = spawn(process.execPath, [bundle], { cwd });
     this.exited = new Promise((done) => this.child.on("exit", done));
     createInterface({ input: this.child.stdout }).on("line", (line) => {
@@ -81,8 +92,8 @@ class Client {
   async call(name: string, args: object, meta?: object) {
     const reply = await this.request("tools/call", { name, arguments: args, _meta: meta });
     return {
-      isError: reply.result?.isError as boolean,
-      text: reply.result?.content?.[0]?.text as string,
+      isError: reply.result?.isError,
+      text: reply.result?.content?.[0]?.text,
     };
   }
   close() {
@@ -114,7 +125,7 @@ describe("bundled MCP server over stdio", () => {
     const client = start(repository);
     const probe = await client.request("server/discover");
     expect(probe.error).toMatchObject({ code: -32601 });
-    expect((await client.initialize()).result?.serverInfo.name).toBe("boundary-edit");
+    expect((await client.initialize()).result?.serverInfo?.name).toBe("boundary-edit");
     expect((await client.request("ping")).result).toEqual({});
   });
 
@@ -122,8 +133,8 @@ describe("bundled MCP server over stdio", () => {
     const client = start(repository);
     const known = await client.initialize("2025-06-18");
     expect(known.result?.protocolVersion).toBe("2025-06-18");
-    expect(known.result?.capabilities.tools).toEqual({});
-    expect(known.result?.capabilities.experimental).toHaveProperty("codex/sandbox-state");
+    expect(known.result?.capabilities?.tools).toEqual({});
+    expect(known.result?.capabilities?.experimental).toHaveProperty("codex/sandbox-state");
     expect(known.result?.instructions).toContain("boundary_edit");
     const unknown = await start(repository).initialize("2099-01-01");
     expect(unknown.result?.protocolVersion).toBe("2025-11-25");
@@ -132,14 +143,11 @@ describe("bundled MCP server over stdio", () => {
   it("lists both tools with schemas and annotations", async () => {
     const client = start(repository);
     await client.initialize();
-    const tools = (await client.request("tools/list")).result?.tools;
-    expect(tools.map((tool: { name: string }) => tool.name)).toEqual([
-      "boundary_edit",
-      "boundary_read",
-    ]);
-    expect(tools[0].inputSchema.required).toEqual(["path", "edits"]);
-    expect(tools[0].annotations.readOnlyHint).toBe(false);
-    expect(tools[1].annotations.readOnlyHint).toBe(true);
+    const tools = (await client.request("tools/list")).result?.tools ?? [];
+    expect(tools.map((tool) => tool.name)).toEqual(["boundary_edit", "boundary_read"]);
+    expect(tools[0]?.inputSchema.required).toEqual(["path", "edits"]);
+    expect(tools[0]?.annotations.readOnlyHint).toBe(false);
+    expect(tools[1]?.annotations.readOnlyHint).toBe(true);
   });
 
   it("reads and edits a file by absolute path and reports failures as tool errors", async () => {

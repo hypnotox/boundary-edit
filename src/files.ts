@@ -14,7 +14,7 @@ export async function readCurrentFile(path: string) {
   const bytes = await fs.readFile(path);
   // Fatal decoding prevents a whole-file write from corrupting unsupported bytes.
   const decoded = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(bytes);
-  const bom = decoded.startsWith("﻿") ? "﻿" : "";
+  const bom = decoded.startsWith("\uFEFF") ? "\uFEFF" : "";
   return { bytes, bom, text: decoded.slice(bom.length) };
 }
 

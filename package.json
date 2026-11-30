@@ -37,17 +37,24 @@
     "bundle:check": "node scripts/bundle.ts --check",
     "format": "biome check --linter-enabled=false --write",
     "format:check": "biome check --linter-enabled=false",
+    "lint": "biome lint --error-on-warnings",
+    "deadcode": "knip",
     "test": "vitest run",
     "typecheck": "tsc --noEmit",
-    "check": "npm run format:check && npm run typecheck && npm run bundle:check && npm test && claude plugin validate . && agy plugin validate ."
+    "check:ci": "npm run format:check && npm run lint && npm run typecheck && npm run deadcode && npm run bundle:check && npm test",
+    "check": "npm run check:ci && claude plugin validate . && agy plugin validate ."
   },
   "devDependencies": {
     "@biomejs/biome": "*",
-    "@types/node": "*",
+    "@types/node": "20",
     "diff": "9.0.0",
     "esbuild": "0.28.2",
+    "knip": "*",
     "typescript": "*",
     "vitest": "*"
+  },
+  "overrides": {
+    "@types/node": "$@types/node"
   },
   "omp": {}
 }
