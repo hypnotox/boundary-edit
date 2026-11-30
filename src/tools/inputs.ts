@@ -39,7 +39,7 @@ export const selectorProperties = {
         type: "string",
         enum: ["unique", "next"],
         description:
-          '"unique" (the default): the text must occur exactly once in the file. "next": use the first occurrence that begins after the start anchor\'s text, for a generic end such as the next closing-brace line or the next heading. The first match wins, so include the exact indentation of the line you mean; an occurrence that shares characters with the end of the start anchor\'s text is an error.',
+          '"unique" (the default): the text must occur exactly once in the file. "next": use the first occurrence that begins after the start anchor\'s text, for a generic end such as the next closing-brace line or the next heading. The first match wins, so include the exact indentation of the line you mean; one that begins inside the start anchor\'s text and extends past its end is an error, and one wholly inside it is not considered.',
       },
     },
   ),

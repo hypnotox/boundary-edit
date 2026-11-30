@@ -17,12 +17,12 @@ function advice(error: BoundaryError) {
     case "missing after start":
       return [
         `${error.countExact ? "" : "At least "}${error.matchCount} matches (${error.countExact ? "exact total" : "search stopped"}), none beginning after the start anchor's text; showing ${error.candidates.length}.`,
-        'With "occurrence": "next" the end anchor must begin after the start anchor\'s text. Check which of the two anchors is wrong.',
+        'With "occurrence": "next" the end anchor must begin after the start anchor\'s text. If the region is the last of its kind, nothing follows it to match: end it at unique text instead.',
       ];
     case "overlaps start":
       return [
-        "The first occurrence shares characters with the end of the start anchor's text, so it cannot follow it, and a later occurrence is not chosen in its place.",
-        "Use an end anchor that begins after the start anchor's text, such as one without the shared characters.",
+        "The first occurrence begins inside the start anchor's text and extends past its end, so it cannot follow it, and a later occurrence is not chosen in its place.",
+        "Use an end anchor that begins after the start anchor's text, such as one without the characters the two share.",
       ];
     case "invalid UTF-8":
       return [

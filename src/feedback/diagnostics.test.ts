@@ -42,10 +42,11 @@ describe("boundary diagnostics", () => {
     expect(earlier.message).toContain("2 matches (exact total), none beginning after the start");
     expect(earlier.message).toContain("Candidate line 1, column 1.");
     expect(earlier.message).toContain("3 | START");
+    expect(earlier.message).toContain("last of its kind");
 
     const overlap = diagnose("alpha\nSTART\nEND\nSTART2\nEND\n", "START\n", "\nEND", "next");
     expect(overlap.error.kind).toBe("overlaps start");
-    expect(overlap.message).toContain("shares characters with the end of the start anchor");
+    expect(overlap.message).toContain("begins inside the start anchor's text and extends past");
     expect(overlap.message).toContain("Candidate line 2, column 6, through line 3.");
   });
   it("describes an ambiguous end from the start onward, naming the occurrence next would take", () => {

@@ -134,7 +134,7 @@ This replaces the body of `parse`, whatever other methods close with the same li
 
 The first match wins, so the end text has to match the line that is meant. `"\n}\n"`, a brace in the first column, does not match this method's indented closing line and would select through to the brace that closes the class. Include the line's indentation, and check with `boundary_read` when unsure: both tools resolve a range the same way.
 
-An occurrence that shares characters with the end of the start anchor's text is rejected, not skipped. With `"\n  }\n"` as the end text above, that happens for an empty body, where the end would begin with the start anchor's own line break.
+An occurrence that begins inside the start anchor's text and extends past its end is rejected, not skipped. With `"\n  }\n"` as the end text above, that happens for an empty body, where the end would begin with the start anchor's own line break. An occurrence wholly inside the start anchor's text is not considered, so a start anchor that already contains the closing line selects through to the next one.
 
 ### Editing
 

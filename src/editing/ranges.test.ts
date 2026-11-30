@@ -153,6 +153,11 @@ describe("next-occurrence end anchors", () => {
       candidates: [{ at: text.indexOf("\n}\n") }],
     });
     expect(selected(text, start, next(beforeText("}\n")))).toBe("");
+    // An occurrence wholly inside the start anchor's text, even at its very end, is passed over.
+    expect(selected("BEGIN\nline\nmore\n", afterText("BEGIN\n"), next(beforeText("\n")))).toBe(
+      "line",
+    );
+    expect(selected(text, beforeText("function a() {\n}\n"), next(afterText("}\n")))).toBe(text);
   });
 
   it("distinguishes an end found only before the start from one found nowhere", () => {
