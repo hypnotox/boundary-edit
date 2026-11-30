@@ -438,13 +438,13 @@ function replaceRanges(text, edits) {
   parts.push(text.slice(cursor));
   return {
     text: parts.join(""),
-    entries: entries.map(({ inserted, ...entry }) => {
+    entries: entries.map((entry) => {
       const selected = text.slice(entry.from, entry.to);
       return {
         ...entry,
         selected: blockStats(selected),
-        replacement: blockStats(inserted),
-        outcome: outcome(selected, inserted)
+        replacement: blockStats(entry.inserted),
+        outcome: outcome(selected, entry.inserted)
       };
     })
   };
@@ -838,8 +838,46 @@ function tokenize(value, options) {
 }
 
 // src/feedback/diff.ts
-function generateDiffString(oldContent, newContent, contextLines = 4) {
-  const parts = diffLines(oldContent, newContent);
+var maxChangedLines = 2e3;
+function startsLine(text, at) {
+  return at === 0 || text[at - 1] === "\n";
+}
+function blockEnd(text, to, added) {
+  if (startsLine(text, to) && startsLine(added, added.length)) return to;
+  const newline = text.indexOf("\n", to);
+  return newline === -1 ? text.length : newline + 1;
+}
+function replacedBlocks(text, regions) {
+  const parts = [];
+  const queue = [...regions].sort((a, b) => a.from - b.from || a.to - b.to);
+  let shown = 0;
+  for (let region = queue.shift(); region; region = queue.shift()) {
+    const start = region.from === 0 ? 0 : text.lastIndexOf("\n", region.from - 1) + 1;
+    let added = text.slice(start, region.from) + region.inserted;
+    let to = region.to;
+    let end = blockEnd(text, to, added);
+    for (let next = queue[0]; next; next = queue[0]) {
+      const block = added + text.slice(to, end);
+      const closed = startsLine(text, end) && startsLine(block, block.length);
+      if (next.from > end || next.from === end && closed) break;
+      queue.shift();
+      added += text.slice(to, next.from) + next.inserted;
+      to = next.to;
+      end = blockEnd(text, to, added);
+    }
+    added += text.slice(to, end);
+    const removed = text.slice(start, end);
+    if (added === removed) continue;
+    if (start > shown) parts.push({ value: text.slice(shown, start) });
+    if (removed) parts.push({ value: removed, removed: true });
+    if (added) parts.push({ value: added, added: true });
+    shown = end;
+  }
+  if (shown < text.length) parts.push({ value: text.slice(shown) });
+  return parts;
+}
+function generateDiffString(oldContent, newContent, regions, contextLines = 4) {
+  const parts = diffLines(oldContent, newContent, { maxEditLength: maxChangedLines }) ?? replacedBlocks(oldContent, regions);
   const output = [];
   const width = String(
     Math.max(oldContent.split("\n").length, newContent.split("\n").length)
@@ -945,7 +983,7 @@ function span(range) {
 
 // src/feedback/edit-report.ts
 function editReport(path, text, result, changed) {
-  const diff = boundedOutput(generateDiffString(text, result.text));
+  const diff = boundedOutput(generateDiffString(text, result.text, result.entries));
   const summary = boundedOutput(
     `${displayPath(path)} | ${result.entries.length} edits | ${changed ? "changed" : "unchanged"}
 ` + result.entries.map(

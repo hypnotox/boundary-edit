@@ -214,13 +214,13 @@ export function replaceRanges(text: string, edits: RangeReplacement[]) {
   parts.push(text.slice(cursor));
   return {
     text: parts.join(""),
-    entries: entries.map(({ inserted, ...entry }) => {
+    entries: entries.map((entry) => {
       const selected = text.slice(entry.from, entry.to);
       return {
         ...entry,
         selected: blockStats(selected),
-        replacement: blockStats(inserted),
-        outcome: outcome(selected, inserted),
+        replacement: blockStats(entry.inserted),
+        outcome: outcome(selected, entry.inserted),
       };
     }),
   };

@@ -7,7 +7,7 @@ type Replaced = Extract<ReturnType<typeof replaceRanges>, { errors?: undefined }
 
 /** What a successful edit did: an outcome per entry, then a diff. */
 export function editReport(path: string, text: string, result: Replaced, changed: boolean) {
-  const diff = boundedOutput(generateDiffString(text, result.text));
+  const diff = boundedOutput(generateDiffString(text, result.text, result.entries));
   const summary = boundedOutput(
     `${displayPath(path)} | ${result.entries.length} edits | ${changed ? "changed" : "unchanged"}\n` +
       result.entries
