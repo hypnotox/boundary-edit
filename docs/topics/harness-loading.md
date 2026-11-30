@@ -73,7 +73,7 @@ Do not derive the workspace from the server's working directory: in Codex, Antig
 
 ## Icon
 
-`assets/icon.svg` is the source and `assets/icon.png` is rendered from it; after editing the SVG, run `rsvg-convert -w 1024 -h 1024 assets/icon.svg -o assets/icon.png`. The mark is the half-open span `[ … )` around a selection that starts and ends mid-line.
+`assets/icon.svg` is the source and `assets/icon.png` is rendered from it; after editing the SVG, run `rsvg-convert -w 1024 -h 1024 assets/icon.svg -o assets/icon.png`. The mark is a pencil inside the half-open span `[ … )`, the notation the tools report positions in.
 
 - Claude Code ignores `icon` in `.claude-plugin/plugin.json`; Anthropic's plugin directory reads it, and takes a square PNG or JPEG of 512 to 2048 px under 2 MB, not SVG.
 - Codex reads `composerIcon` and `logo` from `extensions["com.openai"].interface` in the root `plugin.json`. OpenAI's plugin directory requires both. That object replaces the presentation Codex otherwise derives from the manifest, so it restates the name, descriptions, developer, category, and website. Paths must start with `./`.

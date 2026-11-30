@@ -1,8 +1,13 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
   <title>boundary-edit</title>
-  <!-- The half-open span [ … ) around a selection that starts and ends mid-line. -->
+  <!-- A pencil inside the half-open span [ … ). -->
   <rect width="512" height="512" rx="120" fill="#17696B"/>
-  <path fill="#F7F2E6" d="M96 112H176V160H144V352H176V400H96Z"/>
-  <path fill="#F7F2E6" d="M316 112H372C408 152 426 202 426 256S408 360 372 400H316C356 360 376 310 376 256S356 152 316 112Z"/>
-  <path fill="#FFB238" d="M224 176H320V288H256V336H192V224H224Z"/>
+  <path fill="#F7F2E6" d="M80 96H168V144H128V368H168V416H80Z"/>
+  <path fill="#F7F2E6" d="M340 96H396C426 140 442 196 442 256S426 372 396 416H340C374 372 394 318 394 256S374 140 340 96Z"/>
+  <!-- The body overlaps the eraser and the tip so no seam shows between them. -->
+  <g transform="translate(250 258) rotate(45) scale(.96)">
+    <path fill="#F27D5E" d="M-42 -60V-96Q-42 -114 -24 -114H24Q42 -114 42 -96V-60Z"/>
+    <path fill="#F7F2E6" d="M-42 26H42V36L0 116L-42 36Z"/>
+    <path fill="#FFB238" d="M-42 -70H42V36H-42Z"/>
+  </g>
 </svg>
