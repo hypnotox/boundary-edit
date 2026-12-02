@@ -65,12 +65,13 @@ export async function serve(options: ServerOptions, input: Readable, output: Wri
   };
 
   const listTools = () => ({
-    tools: options.tools.map(({ name, title, description, inputSchema, annotations }) => ({
+    tools: options.tools.map(({ name, title, description, inputSchema, annotations, meta }) => ({
       name,
       title,
       description,
       inputSchema,
       annotations,
+      _meta: meta,
     })),
   });
 

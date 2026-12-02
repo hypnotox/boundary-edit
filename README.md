@@ -53,7 +53,7 @@ claude plugin install boundary-edit@boundary-edit
 claude --plugin-dir /absolute/path/to/boundary-edit
 ```
 
-The tools appear as `mcp__plugin_boundary-edit_boundary-edit__boundary_edit` and `…__boundary_read`.
+The tools appear as `mcp__plugin_boundary-edit_boundary-edit__boundary_edit` and `…__boundary_read`. Both are loaded from the first turn instead of behind tool search, so their definitions are part of every request.
 
 ### Antigravity
 

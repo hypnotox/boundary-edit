@@ -26,6 +26,7 @@ interface Reply {
       name: string;
       inputSchema: { required: string[] };
       annotations: { readOnlyHint: boolean };
+      _meta?: Record<string, unknown>;
     }[];
     content?: { text: string }[];
     isError?: boolean;
@@ -145,7 +146,7 @@ describe("bundled MCP server over stdio", () => {
     expect(unknown.result?.protocolVersion).toBe("2025-11-25");
   });
 
-  it("lists both tools with schemas and annotations", async () => {
+  it("lists both tools with schemas and annotations, asking Claude Code to load them up front", async () => {
     const client = start(repository);
     await client.initialize();
     const tools = (await client.request("tools/list")).result?.tools ?? [];
@@ -153,6 +154,7 @@ describe("bundled MCP server over stdio", () => {
     expect(tools[0]?.inputSchema.required).toEqual(["path", "edits"]);
     expect(tools[0]?.annotations.readOnlyHint).toBe(false);
     expect(tools[1]?.annotations.readOnlyHint).toBe(true);
+    for (const tool of tools) expect(tool._meta?.["anthropic/alwaysLoad"]).toBe(true);
   });
 
   it("reads and edits a file by absolute path and reports failures as tool errors", async () => {

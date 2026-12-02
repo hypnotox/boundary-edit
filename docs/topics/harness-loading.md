@@ -54,7 +54,7 @@ OpenCode's background service can start one server per open project, in that pro
 
 ## How the tools are presented
 
-- Claude Code: `mcp__plugin_boundary-edit_boundary-edit__boundary_read` and `…__boundary_edit`.
+- Claude Code: `mcp__plugin_boundary-edit_boundary-edit__boundary_read` and `…__boundary_edit`. It defers MCP tools behind tool search, showing the model only their names, unless the server's configuration sets `alwaysLoad` or a tool's `_meta["anthropic/alwaysLoad"]` is `true`. Both tools set the `_meta` key, which works for a plugin's server too.
 - OpenCode with `codemode: false`: `boundary-edit_boundary_read` and `boundary-edit_boundary_edit`.
 - omp: `mcp__boundary_edit_boundary_edit_boundary_read` and `…_boundary_edit`, or commands named like the tools in its `bash` tool.
 - Antigravity: through `call_mcp_tool`, with the schemas readable as files. Headless runs deny MCP tools without an allow rule; the README shows it.

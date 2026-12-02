@@ -10,7 +10,7 @@ import { readCurrentFile } from "../host/files.js";
 import { resolveTarget } from "../host/workspace.js";
 import type { CallContext } from "../tool.js";
 import { defineTool } from "./define-tool.js";
-import { matching } from "./guidance.js";
+import { alwaysLoad, matching } from "./guidance.js";
 import { pathSchema, selectorProperties } from "./inputs.js";
 import type { JsonSchema } from "./schema.js";
 
@@ -100,6 +100,7 @@ export const boundaryEdit = defineTool<EditInput>(
       idempotentHint: false,
       openWorldHint: false,
     },
+    meta: alwaysLoad,
   },
   edit,
 );

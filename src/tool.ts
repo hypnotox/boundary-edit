@@ -18,5 +18,7 @@ export interface Tool {
   description: string;
   inputSchema: object;
   annotations: Record<string, boolean>;
+  /** Sent as the tool's `_meta` in the tool list. */
+  meta?: Record<string, unknown>;
   run: (input: unknown, context: CallContext) => Promise<ToolResult>;
 }
