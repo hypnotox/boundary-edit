@@ -109,6 +109,22 @@ export { default } from "/absolute/path/to/boundary-edit/opencode/server.js";
 
 An MCP server you have configured yourself under the name `boundary-edit` takes precedence over the plugin's.
 
+### Agent instructions
+
+Harnesses differ in how much of a tool they show a model before its first call: Antigravity lists only the tool names, and Codex and omp show a tool's definition only once the model looks it up. To give a model the essentials up front in any harness, add this block to the instruction file your agents read, such as `AGENTS.md` or `CLAUDE.md`:
+
+````markdown
+## Boundary edits
+
+When the `boundary_edit` tool is available, use it to replace or delete a substantial region of a file, such as a function or a section, instead of repeating the old text: name the region by the text at its two ends. For small, exact substitutions, use your ordinary edit tool.
+
+- A call looks like `{"path": "/absolute/file", "edits": [{"start": {"text": "…", "side": "after"}, "end": {"text": "…", "side": "before"}, "replacement": "…"}]}`, with one object in `edits` per region.
+- Copy each anchor text exactly from the file as it is now; it must occur only once there.
+- `side` puts the boundary immediately before or after the anchor text, and only the text between the boundaries is replaced, so do not repeat an anchor that stays outside. For a boundary at a line start, end the anchor with its line break for `"after"`, or begin it with the line's indentation for `"before"`, and end a whole-line replacement with its own line break.
+- To insert, give `start` and `end` the same anchor and side.
+- `boundary_read` takes the same anchors in `ranges`; use it to check a region whose ends you are unsure of.
+````
+
 ## How addressing works
 
 Both tools take one existing UTF-8 file and an array of ranges. Each end of a range is `{ "text": "...", "side": "before" | "after" }`:
