@@ -1422,17 +1422,17 @@ ${problems.map((problem) => `- ${problem}`).join("\n")}`
 }
 
 // src/tools/guidance.ts
-var matching = `Both endpoints use literal text and a before/after side. Each text must be globally unique, except an end with "occurrence": "next", which uses the first occurrence after the start anchor's text. A side is an exact character position, never snapped to a line boundary: after "BEGIN" is before that line's line break, so the span would start with it. To select the whole lines between marker lines BEGIN and END, use start {"text": "BEGIN\\n", "side": "after"} and end {"text": "END", "side": "before"}. The selected span is half-open. Matching is case-sensitive, including whitespace and line endings (\\r\\n in CRLF files).`;
+var matching = `The start and end each name literal text copied exactly from the file as it is now, including whitespace and line endings (\\r\\n in CRLF files), and a side: the boundary lies immediately before or after that text and never snaps to a line. Each text must occur exactly once in the file, except that the end may set "occurrence": "next" to take its first occurrence after the start text. For a boundary at a line start, end the text with its line break when the side is "after", or begin it with the line's indentation when the side is "before": to select the whole lines between marker lines BEGIN and END, use start {"text": "BEGIN\\n", "side": "after"} and end {"text": "END", "side": "before"}.`;
 var alwaysLoad = { "anthropic/alwaysLoad": true };
-var instructions = "Prefer boundary_edit for replacing or deleting substantial regions when expressing their boundaries is simpler than reproducing their old contents; use ordinary editing for small, exact substitutions. Use one edits array per file: all endpoints resolve against the original content. Supply exactly the replacement wanted, including any whitespace or terminators inside the selected span; context anchors outside that span remain untouched. Use boundary_read when known start/end content identifies the region to inspect, or to validate uncertain boundaries before a substantial boundary_edit; reading first is optional.";
+var instructions = "Use boundary_edit to replace or delete a substantial region of a file, such as a function or a section, by naming the text at its two ends instead of repeating its contents; for small, exact substitutions, use ordinary editing. Use boundary_read with the same anchors to check a region whose ends you are unsure of.";
 
 // src/tools/inputs.ts
 var pathSchema = {
   type: "string",
   minLength: 1,
-  description: "Existing UTF-8 file. Prefer an absolute path. A relative path resolves against the session's workspace root, not a subdirectory or worktree you have moved into, and fails when no single root is known. Supports ~/ and a leading @."
+  description: "Existing UTF-8 file, preferably as an absolute path. A relative path resolves against the session's workspace root, not a directory or worktree you have moved into."
 };
-var exact = "inline or multiline, including exact whitespace and line endings";
+var copied = "copied exactly from the file, inline or multiline";
 var lineBreak = "To put a boundary at the start of the line after this text, include the line break in the text.";
 function endpointSchema(text, more = {}) {
   return {
@@ -1442,7 +1442,7 @@ function endpointSchema(text, more = {}) {
       side: {
         type: "string",
         enum: ["before", "after"],
-        description: `Character position immediately before or after the entire matched text, never snapped to a line boundary: after "BEGIN" is before that line's own line break.`
+        description: "Immediately before or after the whole text, never snapped to a line boundary."
       },
       ...more
     },
@@ -1451,14 +1451,14 @@ function endpointSchema(text, more = {}) {
   };
 }
 var selectorProperties = {
-  start: endpointSchema(`Globally unique literal content, ${exact}. ${lineBreak}`),
+  start: endpointSchema(`Text that occurs exactly once, ${copied}. ${lineBreak}`),
   end: endpointSchema(
-    `Literal content, ${exact}; globally unique unless occurrence is "next". ${lineBreak}`,
+    `Text ${copied}; it must occur exactly once unless occurrence is "next". ${lineBreak}`,
     {
       occurrence: {
         type: "string",
         enum: ["unique", "next"],
-        description: `"unique" (the default): the text must occur exactly once in the file. "next": use the first occurrence that begins after the start anchor's text, for a generic end such as the next closing-brace line or the next heading. The first match wins, so include the exact indentation of the line you mean; one that begins inside the start anchor's text and extends past its end is an error, and one wholly inside it is not considered.`
+        description: '"unique" (the default): the text occurs exactly once. "next": its first occurrence after the start text, for a repeated end such as the next closing-brace line or heading. The first match wins, even partway through a line ("  }\\n" also matches the end of "    }\\n"), so check the region with boundary_read.'
       }
     }
   )
@@ -1471,6 +1471,7 @@ var editSchema = {
     path: pathSchema,
     edits: {
       type: "array",
+      description: "An array with one object per region, each with start, end and replacement; not a JSON string.",
       minItems: 1,
       items: {
         type: "object",
@@ -1478,7 +1479,7 @@ var editSchema = {
           ...selectorProperties,
           replacement: {
             type: "string",
-            description: "Exact replacement; empty deletes. No spaces or line terminators are inferred or preserved inside the selected span, so a replacement for whole lines ends with its own line break."
+            description: "Exact new text for the region; empty deletes. Nothing is added or kept inside the region, so a whole-line replacement ends with its own line break."
           }
         },
         required: ["start", "end", "replacement"],
@@ -1531,7 +1532,9 @@ var boundaryEdit = defineTool(
   {
     name: "boundary_edit",
     title: "Boundary edit",
-    description: `Replace or delete multiple exact content-anchored regions in one existing UTF-8 file. ${matching} Resolve all edits against the same original content and validate the whole batch before writing. Overlapping regions and duplicate insertion points are rejected; shared context anchors are allowed. Replacement is literal: no inferred whitespace or retained terminators, so a replacement for whole lines ends with its own line break, such as "replaced\\n". No preflight or snapshot protection; current interior is overwritten. Validation failures leave the file unchanged, not a rollback promise after I/O failure. Prefer this over ordinary editing when expressing a substantial region's boundaries is simpler than reproducing its old contents. Feedback, including the diff preview, is bounded to 200 lines / 8 KiB.`,
+    // The line break ends the first line, which omp shows as the tool's summary.
+    description: `Replace or delete regions of one existing UTF-8 file by naming the text at each region's two ends instead of reproducing its contents.
+${matching} Only the text between the two boundaries is replaced, by replacement exactly as given (empty deletes); an anchor belongs to the region only if its side puts it inside. Text outside is kept, so do not repeat it, and end a whole-line replacement with its own line break. To insert, give start and end the same anchor and side. Give all of a file's regions in one call: they resolve against the original file and may share anchors but not overlap, and nothing is written unless all are valid.`,
     inputSchema: editSchema,
     annotations: {
       readOnlyHint: false,
@@ -1607,6 +1610,7 @@ var readSchema = {
     path: pathSchema,
     ranges: {
       type: "array",
+      description: "One object per region, each with start and end.",
       minItems: 1,
       items: {
         type: "object",
@@ -1620,7 +1624,7 @@ var readSchema = {
         { type: "integer", minimum: 1 },
         { type: "string", enum: ["all"] }
       ],
-      description: "Output only: total content-line budget per range (default 40), or all selected content; always subject to the overall 8 KiB ceiling."
+      description: 'Output only, never the selection: content lines shown per region (default 40) or "all".'
     }
   },
   required: ["path", "ranges"],
@@ -1647,7 +1651,9 @@ var boundaryRead = defineTool(
   {
     name: "boundary_read",
     title: "Boundary read",
-    description: `Read multiple content-anchored ranges in one existing UTF-8 file without modifying it. ${matching} Returns actual content, exact line:column spans and sizes per range. maxLines is output-only: default 40 content lines per range, a positive integer budget, or all. Larger ranges show beginning/end excerpts with omission markers; the entire response is capped at 8 KiB, including long lines and multiple ranges. Reports each range's success or diagnostic within that ceiling. Stateless: no snapshots, selection IDs or reservations; editing re-resolves current content. It can validate uncertain boundaries before a substantial boundary_edit; reading first is optional.`,
+    // The line break ends the first line, which omp shows as the tool's summary.
+    description: `Read regions of one existing UTF-8 file without changing it, naming each by the text at its two ends.
+${matching} Returns each region's content and its exact [line:column, line:column) span, within an 8 KiB response. Use it to check a region whose ends you are unsure of before a substantial boundary_edit.`,
     inputSchema: readSchema,
     annotations: {
       readOnlyHint: true,

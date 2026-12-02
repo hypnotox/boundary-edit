@@ -25,6 +25,8 @@ const editSchema: JsonSchema = {
     path: pathSchema,
     edits: {
       type: "array",
+      description:
+        "An array with one object per region, each with start, end and replacement; not a JSON string.",
       minItems: 1,
       items: {
         type: "object",
@@ -33,7 +35,7 @@ const editSchema: JsonSchema = {
           replacement: {
             type: "string",
             description:
-              "Exact replacement; empty deletes. No spaces or line terminators are inferred or preserved inside the selected span, so a replacement for whole lines ends with its own line break.",
+              "Exact new text for the region; empty deletes. Nothing is added or kept inside the region, so a whole-line replacement ends with its own line break.",
           },
         },
         required: ["start", "end", "replacement"],
@@ -92,7 +94,8 @@ export const boundaryEdit = defineTool<EditInput>(
   {
     name: "boundary_edit",
     title: "Boundary edit",
-    description: `Replace or delete multiple exact content-anchored regions in one existing UTF-8 file. ${matching} Resolve all edits against the same original content and validate the whole batch before writing. Overlapping regions and duplicate insertion points are rejected; shared context anchors are allowed. Replacement is literal: no inferred whitespace or retained terminators, so a replacement for whole lines ends with its own line break, such as "replaced\\n". No preflight or snapshot protection; current interior is overwritten. Validation failures leave the file unchanged, not a rollback promise after I/O failure. Prefer this over ordinary editing when expressing a substantial region's boundaries is simpler than reproducing its old contents. Feedback, including the diff preview, is bounded to 200 lines / 8 KiB.`,
+    // The line break ends the first line, which omp shows as the tool's summary.
+    description: `Replace or delete regions of one existing UTF-8 file by naming the text at each region's two ends instead of reproducing its contents.\n${matching} Only the text between the two boundaries is replaced, by replacement exactly as given (empty deletes); an anchor belongs to the region only if its side puts it inside. Text outside is kept, so do not repeat it, and end a whole-line replacement with its own line break. To insert, give start and end the same anchor and side. Give all of a file's regions in one call: they resolve against the original file and may share anchors but not overlap, and nothing is written unless all are valid.`,
     inputSchema: editSchema,
     annotations: {
       readOnlyHint: false,

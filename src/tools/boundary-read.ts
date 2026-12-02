@@ -22,6 +22,7 @@ const readSchema: JsonSchema = {
     path: pathSchema,
     ranges: {
       type: "array",
+      description: "One object per region, each with start and end.",
       minItems: 1,
       items: {
         type: "object",
@@ -36,7 +37,7 @@ const readSchema: JsonSchema = {
         { type: "string", enum: ["all"] },
       ],
       description:
-        "Output only: total content-line budget per range (default 40), or all selected content; always subject to the overall 8 KiB ceiling.",
+        'Output only, never the selection: content lines shown per region (default 40) or "all".',
     },
   },
   required: ["path", "ranges"],
@@ -68,7 +69,8 @@ export const boundaryRead = defineTool<ReadInput>(
   {
     name: "boundary_read",
     title: "Boundary read",
-    description: `Read multiple content-anchored ranges in one existing UTF-8 file without modifying it. ${matching} Returns actual content, exact line:column spans and sizes per range. maxLines is output-only: default 40 content lines per range, a positive integer budget, or all. Larger ranges show beginning/end excerpts with omission markers; the entire response is capped at 8 KiB, including long lines and multiple ranges. Reports each range's success or diagnostic within that ceiling. Stateless: no snapshots, selection IDs or reservations; editing re-resolves current content. It can validate uncertain boundaries before a substantial boundary_edit; reading first is optional.`,
+    // The line break ends the first line, which omp shows as the tool's summary.
+    description: `Read regions of one existing UTF-8 file without changing it, naming each by the text at its two ends.\n${matching} Returns each region's content and its exact [line:column, line:column) span, within an 8 KiB response. Use it to check a region whose ends you are unsure of before a substantial boundary_edit.`,
     inputSchema: readSchema,
     annotations: {
       readOnlyHint: true,
