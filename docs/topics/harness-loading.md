@@ -54,10 +54,13 @@ OpenCode's background service can start one server per open project, in that pro
 
 ## How the tools are presented
 
-- Claude Code: `mcp__plugin_boundary-edit_boundary-edit__boundary_read` and `…__boundary_edit`. It defers MCP tools behind tool search, showing the model only their names, unless the server's configuration sets `alwaysLoad` or a tool's `_meta["anthropic/alwaysLoad"]` is `true`. Both tools set the `_meta` key, which works for a plugin's server too.
-- OpenCode with `codemode: false`: `boundary-edit_boundary_read` and `boundary-edit_boundary_edit`.
-- omp: `mcp__boundary_edit_boundary_edit_boundary_read` and `…_boundary_edit`, or commands named like the tools in its `bash` tool.
-- Antigravity: through `call_mcp_tool`, with the schemas readable as files. Headless runs deny MCP tools without an allow rule; the README shows it.
+Harnesses differ in what a model sees before its first call, and only some show the server's `instructions` in full. As observed in Claude Code 2.1.332, Codex 0.172.0, OpenCode 2.4.3, omp 19.3.0, and Antigravity 1.5.21:
+
+- Claude Code: `mcp__plugin_boundary-edit_boundary-edit__boundary_read` and `…__boundary_edit`, with `instructions` in full. It defers MCP tools behind tool search, showing the model only their names, unless the server's configuration sets `alwaysLoad` or a tool's `_meta["anthropic/alwaysLoad"]` is `true`. Both tools set the `_meta` key, which works for a plugin's server too. A call made without the schema still reaches the server, and Claude Code appends the schema to the error.
+- Codex: `mcp__boundary_edit__boundary_read` and `…__boundary_edit`, nested in its JavaScript `exec` tool. The prompt lists the server as a deferred namespace with roughly the first 250 characters of `instructions`; filtering `ALL_TOOLS` returns each tool's description, the full `instructions`, and a TypeScript declaration of its arguments.
+- OpenCode with `codemode: false`: `boundary-edit_boundary_read` and `boundary-edit_boundary_edit`, with descriptions and schemas in every request and `instructions` in the system prompt. OpenCode validates arguments against the schema itself, so a malformed call never reaches the server.
+- omp: with its default `tools.commands` setting, MCP tools become commands of its `bash` tool, such as `mcp__boundary_edit_boundary_edit_boundary_read`, listed with the first line of their description cut to 200 bytes and taking JSON through `-j` or standard input. The prompt tells the model to run `--help` before first use, invalid arguments return that help, and `instructions` are shown in full. Without a `bash` tool the tools stay top-level; `mcp.evalNamespaces` makes them globals of its `eval` tool instead.
+- Antigravity: lists the tools by name only, as "Lazy", and points the model to `<appDataDir>/mcp/boundary-edit_boundary-edit/`, which holds one JSON schema per tool and `instructions.md`. Calls go through `call_mcp_tool`. Headless runs deny MCP tools without an allow rule; the README shows it.
 
 Models sometimes guess the arguments of a first call and correct them from the validation message.
 
@@ -110,9 +113,8 @@ Bump both files together for each release and tag the commit `v<version>`.
 
 ## Not established
 
-- How Codex names the tools to the model, and how OpenCode's Code Mode presents them.
-- What decides which of the two forms omp uses.
+- How OpenCode's Code Mode presents the tools.
+- What makes Antigravity list a server's tools up front ("Eager") rather than by name only ("Lazy").
 - Whether a Claude Code update follows new commits.
 - Whether an interactively approved `boundary_edit` works in Codex through the installed plugin.
-- Whether any harness shows the server's `instructions` to the model.
 - Whether `node` is on `PATH` when a harness is started from a desktop launcher rather than a shell.
